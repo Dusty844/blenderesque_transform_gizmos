@@ -32,9 +32,18 @@ pub(crate) fn translation(
     
     let (camera, camera_gt) = *camera_s;
 
-    selected_entity.accum_delta += mouse_motion.delta;
+    let Ok(centre) = camera.world_to_viewport(camera_gt, selected_entity.start_transform.translation) else { return; };
+    
+
+    let mut delta = mouse_motion.delta * settings.translation_sensitivity;
+
+    if keyboard_input.pressed(keybinds.speed_reduction){
+        delta *= settings.reduction_multiplier;
+    }
+    
+    selected_entity.accum_delta += delta;
         
-    let Ok(ray) = camera.viewport_to_world(camera_gt, selected_entity.start_vp + selected_entity.accum_delta) else {
+    let Ok(ray) = camera.viewport_to_world(camera_gt, centre + selected_entity.accum_delta) else {
         return;
     };
 

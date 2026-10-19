@@ -29,10 +29,11 @@ pub(crate) fn rotation(
 
     let mut current_transform = selected_entity.start_transform;
     
-    let (_, camera_gt) = *camera_s;
+    let (camera, camera_gt) = *camera_s;
 
-    let centre = selected_entity.start_vp;    
-    let Some(cursor_pos) = window.physical_cursor_position() else {
+    let Ok(centre) = camera.world_to_viewport(camera_gt, selected_entity.start_transform.translation) else { return; };
+
+    let Some(cursor_pos) = window.cursor_position() else {
         return;
     };
     let prev_cursor_pos = cursor_pos - mouse_motion.delta;
@@ -40,10 +41,15 @@ pub(crate) fn rotation(
     let v0 = prev_cursor_pos - centre;
     let v1 = cursor_pos - centre;
 
-    let a0 = v0.y.atan2(v0.x);
-    let a1 = v1.y.atan2(v1.x);
+   
 
-    selected_entity.accum_delta.x += a1 - a0;
+    let mut delta = v0.perp_dot(v1).atan2(v0.dot(v1)) * settings.rotation_sensitivity;
+
+    if keyboard_input.pressed(keybinds.speed_reduction){
+        delta *= settings.reduction_multiplier;
+    }
+
+    selected_entity.accum_delta.x += delta;
     
 
     let orient_rot = orientation_rotation(orientation_state.get(), &parent_gt, camera_gt);
@@ -72,6 +78,7 @@ pub(crate) fn rotation(
     }
 
     current_transform.rotate_axis(axis, angle);
+
 
     let parent_affine = parent_gt.affine().inverse();
     let new_affine = parent_affine * current_transform.compute_affine();

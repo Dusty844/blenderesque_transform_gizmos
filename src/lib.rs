@@ -117,6 +117,7 @@ pub struct BlenderTransformKeybinds{
     pub z_axis_key: KeyCode,
     pub invert_key: KeyCode,
     pub grid_snap: KeyCode,
+    pub speed_reduction: KeyCode,
     pub exit_key: KeyCode,
     pub confirm_key: KeyCode,
 }
@@ -132,6 +133,7 @@ impl Default for BlenderTransformKeybinds{
             z_axis_key: KeyCode::KeyZ,
             invert_key: KeyCode::ShiftLeft,
             grid_snap: KeyCode::ControlLeft,
+            speed_reduction: KeyCode::ShiftLeft,
             exit_key: KeyCode::Escape,
             confirm_key: KeyCode::Enter,
         }
@@ -142,12 +144,15 @@ impl Default for BlenderTransformKeybinds{
 #[reflect(Resource)]
 pub struct BlenderTransformSettings{
     pub default_orientation: OrientationState,
-    pub translation_grid_snap: f32, //f32 or vec3?
+    pub translation_grid_snap: f32,
     pub rotation_grid_snap: f32,
     pub scale_grid_snap: f32,
     pub trackball_grid_snap: f32,
-    
-
+    pub translation_sensitivity: f32,
+    pub rotation_sensitivity: f32,
+    pub scale_sensitivity: f32,
+    pub trackball_sensitivity: f32,
+    pub reduction_multiplier: f32,
 }
 
 impl Default for BlenderTransformSettings {
@@ -158,6 +163,11 @@ impl Default for BlenderTransformSettings {
             rotation_grid_snap: 5.0, //in degrees
             scale_grid_snap: 0.1,
             trackball_grid_snap: 5.0,
+            translation_sensitivity: 1.0,
+            rotation_sensitivity: 1.0,
+            scale_sensitivity: 1.0,
+            trackball_sensitivity: 1.0,
+            reduction_multiplier: 0.1,
         }
     }
 }
@@ -402,6 +412,7 @@ fn reset_selected(
     t_q: TransformHelper,
     camera_s: Single<(&Camera, &GlobalTransform)>,
     transform_state: Res<State<BlenderTransformGizmoState>>,
+    window: Single<&Window>,
     
 ) {
 
@@ -412,10 +423,11 @@ fn reset_selected(
             _ => Vec2::ZERO,
         };
 
-        let (camera, camera_gt) = *camera_s;
+        let Some(cursor_pos) = window.cursor_position() else {
+            return;
+        };
 
-        let Ok(obj_pos) = camera.world_to_viewport(camera_gt, selected_entity.start_transform.translation) else { return; };
-        selected_entity.start_vp = obj_pos;
+        selected_entity.start_vp = cursor_pos;
     }
     
 }

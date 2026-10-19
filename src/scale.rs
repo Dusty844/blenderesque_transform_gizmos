@@ -1,4 +1,4 @@
-use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
+use bevy::{input::mouse::AccumulatedMouseMotion, math::NormedVectorSpace, prelude::*};
 
 use crate::{AxisState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity};
 
@@ -30,9 +30,10 @@ pub(crate) fn scaling(
     let mut current_transform = selected_entity.start_transform;
 
 
-    let (_, camera_gt) = *camera_s;
-    let centre = selected_entity.start_vp;
-    let Some(cursor_pos) = window.physical_cursor_position() else {
+    let (camera, camera_gt) = *camera_s;
+    let Ok(centre) = camera.world_to_viewport(camera_gt, selected_entity.start_transform.translation) else { return; };
+
+    let Some(cursor_pos) = window.cursor_position() else {
         return;
     };
     let prev_cursor_pos = cursor_pos - mouse_motion.delta;
@@ -40,14 +41,25 @@ pub(crate) fn scaling(
     let dist = (cursor_pos - centre).length();
     let prev_dist = (prev_cursor_pos - centre).length();
 
-    if prev_dist < 0.1 {
+    let mut delta = dist / prev_dist;
+
+    if prev_dist < 0.01 {
         selected_entity.accum_delta.x *= 1.0;
-    } else {
-        selected_entity.accum_delta.x *= dist / prev_dist; 
+    }
+    let prev = selected_entity.accum_delta.x;
+
+    let next = prev * delta;
+    
+    let diff = next - prev;
+
+    delta = diff * settings.scale_sensitivity;
+    
+
+    if keyboard_input.pressed(keybinds.speed_reduction){
+        delta *= settings.reduction_multiplier;
     }
 
-
-
+    selected_entity.accum_delta.x += delta;
     let factor = selected_entity.accum_delta.x;
 
     let p_r = match orientation_state.get() {

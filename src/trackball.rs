@@ -25,7 +25,16 @@ pub(crate) fn trackball_rotation(
 
     let mut current_transform = selected_entity.start_transform;
 
-    selected_entity.accum_delta += mouse_motion.delta * 0.05;
+    let mut delta = mouse_motion.delta;
+    delta.x = delta.x.to_radians();
+    delta.y = delta.y.to_radians();
+    delta *= settings.trackball_sensitivity;
+    if keyboard_input.pressed(keybinds.speed_reduction){
+        delta *= settings.reduction_multiplier;
+    }
+
+    selected_entity.accum_delta += delta;
+    // roughly 720 degrees from centre to left / right side at my resolution to match blender
 
     let mut angle = selected_entity.accum_delta;
 
