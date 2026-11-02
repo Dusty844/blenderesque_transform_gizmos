@@ -1,10 +1,23 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{AxisState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{find_best_dir, orientation_rotation}};
+use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{find_best_dir, orientation_rotation, reset_selected, reset_transform}, switch_main_state};
+
+pub(crate) struct BTGRotationPlugin;
+
+impl Plugin for BTGRotationPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(BlenderTransformGizmoState::Rotate), reset_selected);
+
+        app.add_systems(OnExit(BlenderTransformGizmoState::Rotate), reset_transform);
+
+        app.add_systems(Update,
+            rotation.run_if(in_state(BlenderTransformGizmoState::Rotate)).before(switch_main_state)
+);
+    }
+}
 
 
-
-pub(crate) fn rotation(
+fn rotation(
     mouse_motion: Res<AccumulatedMouseMotion>,
     mut selected_entity: ResMut<SelectedEntity>,
     parent_q: Query<&ChildOf>,
@@ -45,8 +58,8 @@ pub(crate) fn rotation(
 
     let mut delta = v0.perp_dot(v1).atan2(v0.dot(v1)) * settings.rotation_sensitivity;
 
-    if keyboard_input.pressed(keybinds.speed_reduction){
-        delta *= settings.reduction_multiplier;
+    if keyboard_input.pressed(keybinds.precision){
+        delta *= settings.precision_multiplier;
     }
 
     selected_entity.accum_delta.x += delta;

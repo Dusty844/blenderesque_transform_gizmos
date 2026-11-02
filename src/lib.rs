@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy_mod_outline::{OutlinePlugin, OutlineVolume};
 
-use crate::{gizmos::{AxesGizmos, draw_gizmo_axes, set_gizmo_settings}, helper::cycle_axis_states, rotate::rotation, scale::scaling, trackball::trackball_rotation, translate::translation};
+use crate::{action_history::{Action, BTGActionHistoryPlugin}, gizmos::{AxesGizmos, draw_gizmo_axes, set_gizmo_settings}, helper::{cycle_axis_states, reset_transform}, rotate::BTGRotationPlugin, scale::BTGScalePlugin, trackball::BTGTrackballPlugin, translate::BTGTranslationPlugin};
 
 mod translate;
 mod trackball;
@@ -10,11 +10,23 @@ pub(crate) mod helper;
 pub mod gizmos;
 mod scale;
 
+mod action_history;
+
 pub struct BlenderTransformGizmoPlugin;
 
 impl Plugin for BlenderTransformGizmoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((MeshPickingPlugin, OutlinePlugin::JUMP_FLOOD));
+
+        app.add_plugins((
+            BTGTranslationPlugin,
+            BTGRotationPlugin,
+            BTGScalePlugin,
+            BTGTrackballPlugin,
+            BTGActionHistoryPlugin
+        ));
+
+        
         
         app.insert_resource(ClickList::default());
         app.insert_resource(SelectedEntity::default());
@@ -32,15 +44,6 @@ impl Plugin for BlenderTransformGizmoPlugin {
                 in_state(BlenderTransformGizmoState::None).nor_eager(in_state(BlenderTransformGizmoState::Trackball))
         ));
 
-        app.add_systems(OnEnter(BlenderTransformGizmoState::Translate), reset_selected);
-        app.add_systems(OnEnter(BlenderTransformGizmoState::Rotate), reset_selected);
-        app.add_systems(OnEnter(BlenderTransformGizmoState::Trackball), reset_selected);
-        app.add_systems(OnEnter(BlenderTransformGizmoState::Scale), reset_selected);
-
-        app.add_systems(OnExit(BlenderTransformGizmoState::Translate), reset_transform);
-        app.add_systems(OnExit(BlenderTransformGizmoState::Rotate), reset_transform);
-        app.add_systems(OnExit(BlenderTransformGizmoState::Trackball), reset_transform);
-        app.add_systems(OnExit(BlenderTransformGizmoState::Scale), reset_transform);
 
         app.add_systems(OnExit(AxisState::Camera), reset_transform);
         app.add_systems(OnExit(AxisState::X), reset_transform);
@@ -54,25 +57,8 @@ impl Plugin for BlenderTransformGizmoPlugin {
         app.add_systems(OnExit(OrientationState::Local), reset_transform);
         app.add_systems(OnExit(OrientationState::View), reset_transform);
 
-
-        app.add_systems(Update, translation.run_if(
-            in_state(BlenderTransformGizmoState::Translate)
-        ));
-
-        app.add_systems(Update, trackball_rotation.run_if(
-            in_state(BlenderTransformGizmoState::Trackball)
-        ));
-
-        app.add_systems(Update, rotation.run_if(
-            in_state(BlenderTransformGizmoState::Rotate)
-        ));
-
-        app.add_systems(Update, scaling.run_if(
-            in_state(BlenderTransformGizmoState::Scale)
-        ));
-
         app.add_systems(Last, handle_clicklist.run_if(
-            in_state(BlenderTransformGizmoState::None))
+            in_state(BlenderTransformGizmoState::None)).after(switch_main_state)
         );
 
         app.add_systems(Update, draw_gizmo_axes); // not sure if it's best here
@@ -117,9 +103,14 @@ pub struct BlenderTransformKeybinds{
     pub z_axis_key: KeyCode,
     pub invert_key: KeyCode,
     pub grid_snap: KeyCode,
-    pub speed_reduction: KeyCode,
+    pub precision: KeyCode,
     pub exit_key: KeyCode,
     pub confirm_key: KeyCode,
+    
+    //dont yet have a good way to handle these three.
+    pub undo_redo: KeyCode,
+    pub redo_modifier: KeyCode,
+    pub modifier: KeyCode,
 }
 
 impl Default for BlenderTransformKeybinds{
@@ -133,9 +124,12 @@ impl Default for BlenderTransformKeybinds{
             z_axis_key: KeyCode::KeyZ,
             invert_key: KeyCode::ShiftLeft,
             grid_snap: KeyCode::ControlLeft,
-            speed_reduction: KeyCode::ShiftLeft,
+            precision: KeyCode::ShiftLeft,
             exit_key: KeyCode::Escape,
             confirm_key: KeyCode::Enter,
+            modifier: KeyCode::ControlLeft,
+            undo_redo: KeyCode::KeyZ,
+            redo_modifier: KeyCode::ShiftLeft,
         }
     }
 }
@@ -152,7 +146,7 @@ pub struct BlenderTransformSettings{
     pub rotation_sensitivity: f32,
     pub scale_sensitivity: f32,
     pub trackball_sensitivity: f32,
-    pub reduction_multiplier: f32,
+    pub precision_multiplier: f32,
 }
 
 impl Default for BlenderTransformSettings {
@@ -167,10 +161,12 @@ impl Default for BlenderTransformSettings {
             rotation_sensitivity: 1.0,
             scale_sensitivity: 1.0,
             trackball_sensitivity: 1.0,
-            reduction_multiplier: 0.1,
+            precision_multiplier: 0.1,
         }
     }
 }
+
+
 
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States, Reflect)]
@@ -268,22 +264,23 @@ fn handle_clicklist(
 
 
 
-fn switch_main_state(
+pub(crate) fn switch_main_state(
     main_state: Res<State<BlenderTransformGizmoState>>,
     mut next_transform_state: ResMut<NextState<BlenderTransformGizmoState>>,
     mut next_axis_state: ResMut<NextState<AxisState>>,
     mut selected_entity: ResMut<SelectedEntity>,
     mut next_orientation_state: ResMut<NextState<OrientationState>>,
+    mut actions: MessageWriter<Action>,
     t_q: Query<&GlobalTransform>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
     mouse_button_input: Res<ButtonInput<MouseButton>>,
     keybinds: Res<BlenderTransformKeybinds>,
     settings: Res<BlenderTransformSettings>,
+    mut clicklist: ResMut<ClickList>,
 
 ){
     type MainState = BlenderTransformGizmoState;
     if keyboard_input.just_pressed(keybinds.translation_key)  && *main_state.get() != MainState::Translate {
-        println!("started translation");
         next_transform_state.set(MainState::Translate);
         next_axis_state.set(AxisState::Camera);
         next_orientation_state.set(settings.default_orientation);
@@ -296,9 +293,7 @@ fn switch_main_state(
             next_axis_state.set(AxisState::Camera);
             next_orientation_state.set(settings.default_orientation);
 
-            println!("started trackball");
         } else {
-            println!("started rotation");
             next_transform_state.set(MainState::Rotate);
             next_axis_state.set(AxisState::Camera);
             next_orientation_state.set(settings.default_orientation);
@@ -310,24 +305,34 @@ fn switch_main_state(
         next_transform_state.set(MainState::Scale);
         next_axis_state.set(AxisState::Camera);
         next_orientation_state.set(settings.default_orientation);
-        println!("started scale");
     }
     if keyboard_input.just_pressed(keybinds.exit_key) {
         next_transform_state.set(MainState::None);
         next_axis_state.set(AxisState::Camera);
         next_orientation_state.set(settings.default_orientation);
-        println!("cancelled");
     }
     if (keyboard_input.just_pressed(keybinds.confirm_key)  ||
         mouse_button_input.just_pressed(MouseButton::Left))
         && *main_state.get() != MainState::None {
         if let Ok(t) = t_q.get(selected_entity.entity) {
-            selected_entity.start_transform = t.compute_transform();
+
+            let end = t.compute_transform();
+            actions.write(Action {
+                entity: selected_entity.entity,
+                start_transform: selected_entity.start_transform,
+                end_transform: end,
+            });
+            selected_entity.start_transform = end;
+            
             next_transform_state.set(MainState::None);
+            
             next_axis_state.set(AxisState::Camera);
+            
             next_orientation_state.set(settings.default_orientation);
-            println!("confirmed");
+            
         }
+        clicklist.0.clear();
+
     }
     
 }
@@ -407,57 +412,4 @@ fn switch_axis_state(
     }
 }
 
-fn reset_selected(
-    mut selected_entity: ResMut<SelectedEntity>,
-    t_q: TransformHelper,
-    camera_s: Single<(&Camera, &GlobalTransform)>,
-    transform_state: Res<State<BlenderTransformGizmoState>>,
-    window: Single<&Window>,
-    
-) {
 
-    if let Ok(t) = t_q.compute_global_transform(selected_entity.entity) {
-        selected_entity.start_transform = t.compute_transform();
-        selected_entity.accum_delta = match transform_state.get(){
-            BlenderTransformGizmoState::Scale => Vec2::ONE, //so we don't multiply by 0 to start with..
-            _ => Vec2::ZERO,
-        };
-
-        let Some(cursor_pos) = window.cursor_position() else {
-            return;
-        };
-
-        selected_entity.start_vp = cursor_pos;
-    }
-    
-}
-
-fn reset_transform(
-    selected_entity: Res<SelectedEntity>,
-    mut t_ps: ParamSet<(
-        Query<(&mut Transform, Option<&ChildOf>)>,
-       TransformHelper,
-    )>,
-    parent_q: Query<&ChildOf>,
-    
-) {
-    if let Ok(parent) = parent_q.get(selected_entity.entity) {
-        
-        let parent_gt = t_ps.p1().compute_global_transform(parent.0).unwrap_or_default();
-        let parent_affine = parent_gt.affine().inverse();
-        let new_affine = parent_affine * selected_entity.start_transform.compute_affine();
-        let new_t = Transform::from_matrix(
-            Mat4::from_mat3_translation(new_affine.matrix3.into(), new_affine.translation.into())
-        );
-
-        
-        if let Ok((mut t, _)) = t_ps.p0().get_mut(selected_entity.entity) {
-            *t = new_t;
-        }
-    } else {
-        if let Ok((mut t, _)) = t_ps.p0().get_mut(selected_entity.entity) {
-            *t = selected_entity.start_transform;
-            
-        }
-    }
-}

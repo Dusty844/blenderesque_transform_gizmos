@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use crate::{AxisState, BlenderTransformSettings, OrientationState};
+use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformSettings, OrientationState, SelectedEntity};
 
 pub(crate) fn find_best_dir(
     camera: Dir3,
@@ -58,4 +58,78 @@ pub(crate) fn cycle_axis_states(
         next_axis_state.set(first_state);
         next_orientation_state.set(settings.default_orientation);
     }
+}
+
+
+pub(crate) fn set_global_transform(
+    target_entity: Entity,
+    target_transform: Transform,
+    mut t_ps: ParamSet<(
+        Query<(&mut Transform, Option<&ChildOf>)>,
+       TransformHelper,
+    )>,
+    parent_q: Query<&ChildOf>,
+) {
+    if let Ok(parent) = parent_q.get(target_entity) {
+        
+        let parent_gt = t_ps.p1().compute_global_transform(parent.0).unwrap_or_default();
+        let parent_affine = parent_gt.affine().inverse();
+        let new_affine = parent_affine * target_transform.compute_affine();
+        let new_t = Transform::from_matrix(
+            Mat4::from_mat3_translation(new_affine.matrix3.into(), new_affine.translation.into())
+        );
+
+        
+        if let Ok((mut t, _)) = t_ps.p0().get_mut(target_entity) {
+            *t = new_t;
+        }
+    } else {
+        if let Ok((mut t, _)) = t_ps.p0().get_mut(target_entity) {
+            *t = target_transform;
+            
+        }
+    }
+}
+
+pub(crate) fn reset_selected(
+    mut selected_entity: ResMut<SelectedEntity>,
+    t_q: TransformHelper,
+    transform_state: Res<State<BlenderTransformGizmoState>>,
+    window: Single<&Window>,
+    
+) {
+
+    if let Ok(t) = t_q.compute_global_transform(selected_entity.entity) {
+        selected_entity.start_transform = t.compute_transform();
+        selected_entity.accum_delta = match transform_state.get(){
+            BlenderTransformGizmoState::Scale => Vec2::ONE, //so we don't multiply by 0 to start with..
+            _ => Vec2::ZERO,
+        };
+
+        let Some(cursor_pos) = window.cursor_position() else {
+            return;
+        };
+
+        selected_entity.start_vp = cursor_pos;
+    }
+    
+}
+
+pub(crate) fn reset_transform(
+    mut selected_entity: ResMut<SelectedEntity>,
+    t_ps: ParamSet<(
+        Query<(&mut Transform, Option<&ChildOf>)>,
+       TransformHelper,
+    )>,
+    parent_q: Query<&ChildOf>,
+    
+) {
+    set_global_transform(
+        selected_entity.entity,
+        selected_entity.start_transform,
+        t_ps,
+        parent_q
+    );
+    selected_entity.start_vp = Vec2::ZERO;
+    selected_entity.accum_delta = Vec2::ZERO;
 }

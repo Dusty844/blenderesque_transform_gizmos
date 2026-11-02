@@ -1,10 +1,22 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{BlenderTransformKeybinds, BlenderTransformSettings, SelectedEntity};
+use crate::{BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, SelectedEntity, helper::{reset_selected, reset_transform}, switch_main_state};
 
+pub(crate) struct BTGTrackballPlugin;
 
+impl Plugin for BTGTrackballPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(BlenderTransformGizmoState::Trackball), reset_selected);
 
-pub(crate) fn trackball_rotation(
+        app.add_systems(OnExit(BlenderTransformGizmoState::Trackball), reset_transform);
+
+        app.add_systems(Update,
+            trackball_rotation.run_if(in_state(BlenderTransformGizmoState::Trackball)).before(switch_main_state)
+);
+    }
+}
+
+fn trackball_rotation(
     mouse_motion: Res<AccumulatedMouseMotion>,
     mut selected_entity: ResMut<SelectedEntity>,
     parent_q: Query<&ChildOf>,
@@ -29,8 +41,8 @@ pub(crate) fn trackball_rotation(
     delta.x = delta.x.to_radians();
     delta.y = delta.y.to_radians();
     delta *= settings.trackball_sensitivity;
-    if keyboard_input.pressed(keybinds.speed_reduction){
-        delta *= settings.reduction_multiplier;
+    if keyboard_input.pressed(keybinds.precision){
+        delta *= settings.precision_multiplier;
     }
 
     selected_entity.accum_delta += delta;

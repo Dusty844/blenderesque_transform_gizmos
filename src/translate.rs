@@ -1,11 +1,23 @@
-use bevy::{camera::Camera, ecs::{hierarchy::ChildOf, system::{ParamSet, Query, Res, ResMut, Single}}, input::{ButtonInput, keyboard::KeyCode, mouse::AccumulatedMouseMotion}, math::{Dir3, Mat4, Quat, Vec3, primitives::InfinitePlane3d}, state::state::State, transform::{components::{GlobalTransform, Transform}, helper::TransformHelper}};
+use bevy::{app::{App, Plugin, Update}, camera::Camera, ecs::{hierarchy::ChildOf, schedule::IntoScheduleConfigs, system::{ParamSet, Query, Res, ResMut, Single}}, input::{ButtonInput, keyboard::KeyCode, mouse::AccumulatedMouseMotion}, math::{Dir3, Mat4, Quat, Vec3, primitives::InfinitePlane3d}, state::{condition::in_state, state::{OnEnter, OnExit, State}}, transform::{components::{GlobalTransform, Transform}, helper::TransformHelper}};
 
-use crate::{AxisState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{find_best_dir, orientation_rotation}};
-
-
+use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{find_best_dir, orientation_rotation, reset_selected, reset_transform}, switch_main_state};
 
 
-pub(crate) fn translation(
+pub(crate) struct BTGTranslationPlugin;
+
+impl Plugin for BTGTranslationPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(BlenderTransformGizmoState::Translate), reset_selected);
+
+        app.add_systems(OnExit(BlenderTransformGizmoState::Translate), reset_transform);
+
+        app.add_systems(Update,
+            translation.run_if(in_state(BlenderTransformGizmoState::Translate)).before(switch_main_state)
+);
+    }
+}
+
+fn translation(
     mouse_motion: Res<AccumulatedMouseMotion>,
     mut selected_entity: ResMut<SelectedEntity>,
     parent_q: Query<&ChildOf>,
@@ -37,8 +49,8 @@ pub(crate) fn translation(
 
     let mut delta = mouse_motion.delta * settings.translation_sensitivity;
 
-    if keyboard_input.pressed(keybinds.speed_reduction){
-        delta *= settings.reduction_multiplier;
+    if keyboard_input.pressed(keybinds.precision){
+        delta *= settings.precision_multiplier;
     }
     
     selected_entity.accum_delta += delta;

@@ -1,10 +1,22 @@
-use bevy::{input::mouse::AccumulatedMouseMotion, math::NormedVectorSpace, prelude::*};
+use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{AxisState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity};
+use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{reset_selected, reset_transform}, switch_main_state};
 
+pub(crate) struct BTGScalePlugin;
 
+impl Plugin for BTGScalePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(BlenderTransformGizmoState::Scale), reset_selected);
 
-pub(crate) fn scaling(
+        app.add_systems(OnExit(BlenderTransformGizmoState::Scale), reset_transform);
+
+        app.add_systems(Update,
+            scaling.run_if(in_state(BlenderTransformGizmoState::Scale)).before(switch_main_state)
+);
+    }
+}
+
+fn scaling(
     mouse_motion: Res<AccumulatedMouseMotion>,
     mut selected_entity: ResMut<SelectedEntity>,
     parent_q: Query<&ChildOf>,
@@ -38,28 +50,57 @@ pub(crate) fn scaling(
     };
     let prev_cursor_pos = cursor_pos - mouse_motion.delta;
 
-    let dist = (cursor_pos - centre).length();
-    let prev_dist = (prev_cursor_pos - centre).length();
+    let obj_to_start = (selected_entity.start_vp - centre).normalize();
 
-    let mut delta = dist / prev_dist;
+    if keyboard_input.pressed(keybinds.precision){
 
-    if prev_dist < 0.01 {
-        selected_entity.accum_delta.x *= 1.0;
-    }
-    let prev = selected_entity.accum_delta.x;
+        let dot = obj_to_start.dot(mouse_motion.delta.normalize_or_zero());
 
-    let next = prev * delta;
+        let mut delta = mouse_motion.delta.length() * settings.scale_sensitivity
+            * settings.precision_multiplier * 0.01;
+
+
+
+
+        if dot.is_sign_negative() {
+            delta *= -1.0;
+        }
+        
+        selected_entity.accum_delta.x += delta;
+
+        
+    }else{
+        let dir2 = (cursor_pos - centre).normalize_or_zero();
+
+        let sign = obj_to_start.dot(dir2);
+        
+        let dist = (cursor_pos - centre).length();
+        let prev_dist = (prev_cursor_pos - centre).length();
+
+        let mut delta = dist / prev_dist;
+
+        if !(prev_dist == 0.0) {
+        
+            let prev = selected_entity.accum_delta.x;
+
+            let next = prev * delta;
     
-    let diff = next - prev;
+            let diff = next - prev;
 
-    delta = diff * settings.scale_sensitivity;
-    
+            delta = diff * settings.scale_sensitivity;
+            selected_entity.accum_delta.x += delta;
 
-    if keyboard_input.pressed(keybinds.speed_reduction){
-        delta *= settings.reduction_multiplier;
+            // blender does this for some reason, it's not super important, but i
+            // figured it's there for a reason beyond what i currently
+            // understand, so i'll just put it in.
+            if sign.is_sign_negative() {
+                selected_entity.accum_delta.x *= -1.0;
+            }
+        }
+
     }
 
-    selected_entity.accum_delta.x += delta;
+
     let factor = selected_entity.accum_delta.x;
 
     let p_r = match orientation_state.get() {
