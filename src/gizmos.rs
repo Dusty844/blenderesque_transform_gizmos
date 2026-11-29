@@ -1,20 +1,58 @@
 use bevy::prelude::*;
+use bevy::transform::{TransformSystems, helper::TransformHelper};
+use bevy_mod_outline::{OutlinePlugin, OutlineVolume};
 
-use crate::{AxisState, OrientationState, SelectedEntity};
+use crate::{AxisState, BlenderTransformSettings, EditorCamera, OrientationState, SelectedEntity};
+
+pub struct BTGGizmoPlugin;
+
+impl Plugin for BTGGizmoPlugin{
+    fn build(&self, app: &mut App) {
+        app.add_plugins(OutlinePlugin::JUMP_FLOOD);
+
+        app.add_systems(Startup, dot.spawn());
+        app.add_systems(Update, (draw_gizmo_axes, sync_selected_style));
+        app.add_systems(PostUpdate, draw_ui_dot.before(TransformSystems::Propagate)); 
+
+        app.add_systems(Startup, set_gizmo_settings);
+
+        app.init_gizmo_group::<AxesGizmos>();
+        
+    }
+}
 
 
 #[derive(Default, Reflect, GizmoConfigGroup)]
-pub(crate) struct AxesGizmos;
+struct AxesGizmos;
 
+#[derive(Component, Default, Clone, Copy)]
+pub(crate) struct Dot;
 
-pub(crate) fn draw_gizmo_axes(
+fn dot() -> impl SceneList {
+    bsn_list! {
+        #Dot
+        Mesh2d(asset_value(Circle::new(0.0))) // real radius comes from settings.selected_dot_size
+        MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
+        Dot
+        Pickable::IGNORE
+        Visibility::Hidden
+        --
+        Camera2d
+        Pickable::IGNORE
+        Camera {
+            order: 100,
+        }
+    }
+}
+
+fn draw_gizmo_axes(
     state: Res<State<AxisState>>,
     selected_entity: Res<SelectedEntity>,
     parent_q: Query<&ChildOf>,
     t_q: Query<&GlobalTransform>,
     mut gizmos: Gizmos<AxesGizmos>,
     orientation_state: Res<State<OrientationState>>,
-    cam: Single<(&Camera, &GlobalTransform)>
+    cam: Single<(&Camera, &GlobalTransform), With<EditorCamera>>
 ){
     let pos = selected_entity.start_transform.translation;
 
@@ -85,8 +123,61 @@ pub(crate) fn draw_gizmo_axes(
     
 }
 
-pub(crate) fn set_gizmo_settings(
+fn set_gizmo_settings(
     mut config_store: ResMut<GizmoConfigStore>,
 ){
     config_store.config_mut::<AxesGizmos>().0.depth_bias = -1.;
+}
+
+
+fn draw_ui_dot(
+    selected_entity: Res<SelectedEntity>,
+    camera_s: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
+    camera_2d: Single<(&Camera, &GlobalTransform), (With<Camera2d>, Without<EditorCamera>)>,
+    mut t_ps: ParamSet<(Query<&mut Transform, With<Dot>>, TransformHelper)>,
+){
+    let Ok(t) = t_ps.p1().compute_global_transform(selected_entity.entity) else {return; };
+
+    let Ok(vp) = camera_s.0.world_to_viewport(camera_s.1, t.translation()) else {return; };
+    let Ok(world) = camera_2d.0.viewport_to_world_2d(camera_2d.1, vp) else {return; };
+
+    if let Ok(mut dot) = t_ps.p0().single_mut() {
+        dot.translation = world.extend(dot.translation.z);
+    }
+}
+
+// keeps the selection highlight in sync when the colour or dot size is changed at runtime
+fn sync_selected_style(
+    settings: Res<BlenderTransformSettings>,
+    selected_entity: Res<SelectedEntity>,
+    mut outline_q: Query<&mut OutlineVolume>,
+    dot_q: Query<(&Mesh2d, &MeshMaterial2d<ColorMaterial>), With<Dot>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut last_dot_size: Local<f32>,
+){
+    if let Ok(mut outline) = outline_q.get_mut(selected_entity.entity) {
+        if outline.colour != settings.selected_color {
+            outline.colour = settings.selected_color;
+        }
+    }
+
+    // the mesh has no readable radius, so the last applied size is remembered here
+    let resize = *last_dot_size != settings.selected_dot_size;
+    *last_dot_size = settings.selected_dot_size;
+
+    for (mesh_h, material_h) in &dot_q {
+        // get() first: get_mut() would dirty the whole material store every frame
+        if materials.get(material_h.id()).is_some_and(|m| m.color != settings.selected_color) {
+            if let Some(mut material) = materials.get_mut(material_h.id()) {
+                material.color = settings.selected_color;
+            }
+        }
+
+        if resize {
+            if let Some(mut mesh) = meshes.get_mut(mesh_h.id()) {
+                *mesh = Circle::new(settings.selected_dot_size).into();
+            }
+        }
+    }
 }

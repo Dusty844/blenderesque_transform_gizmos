@@ -1,6 +1,6 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{reset_selected, reset_transform}, switch_main_state};
+use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, EditorCamera, OrientationState, SelectedEntity, helper::{reset_selected, reset_transform}, switch_main_state};
 
 pub(crate) struct BTGScalePlugin;
 
@@ -25,7 +25,7 @@ fn scaling(
         TransformHelper,
     )>,
     window: Single<&Window>,
-    camera_s: Single<(&Camera, &GlobalTransform)>,
+    camera_s: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
     axis_state: Res<State<AxisState>>,
     orientation_state: Res<State<OrientationState>>,
     keyboard_input: Res<ButtonInput<KeyCode>>,

@@ -57,12 +57,19 @@ fn undo_redo(
         return;
     }
 
-    let target = selected_entity.entity;
-    if target == Entity::PLACEHOLDER {
-        return;
-    }
+    
 
     let history = &mut *history;
+
+    let target = if selected_entity.entity == Entity::PLACEHOLDER {
+        let Some(entity) = find_global_target(history, second_mod)
+        else { return; };
+
+        entity
+    } else {
+        selected_entity.entity
+    };
+
     let applied = history.applied.get(&target).copied().unwrap_or(0);
 
     let mut target_list = history.list.iter().filter(
@@ -115,4 +122,38 @@ fn push_item(history: &mut ActionHistory, action: Action) {
     history.applied.insert(action.entity, applied + 1);
 }
 
+// finds either the least recent action not applied (in case of redo) or
+// the most recent applied action (in the case of an undo)
+fn find_global_target(history: &ActionHistory, redo: bool) -> Option<Entity> {
+    let mut seen: EntityHashMap<usize> = EntityHashMap::default();
+    let mut latest_applied = None;
+
+    for a in &history.list {
+        // index of current entity action 
+        let idx = seen.entry(a.entity).or_insert(0);
+        let applied = history.applied.get(&a.entity).copied().unwrap_or(0);
+
+        // current index less then most recent action for this entity?
+        let is_applied = *idx < applied;
+
+        //increase the seen index of this entity
+        *idx += 1;
+
+        if redo {
+            if !is_applied{
+                //since we count from zero, in the case of a redo, the
+                // first thing that comes back will be the first action
+                // after the current applied one, makes this the next
+                // thing to redo.
+                return Some(a.entity);
+            }
+        } else if is_applied {
+            
+            latest_applied = Some(a.entity)
+        }
+    }
+    // just return the entity of the most recent past action if
+    // everything is already up to date (and not redoing)
+    latest_applied
+}
 

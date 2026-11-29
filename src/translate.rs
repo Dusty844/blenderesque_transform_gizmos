@@ -1,6 +1,6 @@
-use bevy::{app::{App, Plugin, Update}, camera::Camera, ecs::{hierarchy::ChildOf, schedule::IntoScheduleConfigs, system::{ParamSet, Query, Res, ResMut, Single}}, input::{ButtonInput, keyboard::KeyCode, mouse::AccumulatedMouseMotion}, math::{Dir3, Mat4, Quat, Vec3, primitives::InfinitePlane3d}, state::{condition::in_state, state::{OnEnter, OnExit, State}}, transform::{components::{GlobalTransform, Transform}, helper::TransformHelper}};
+use bevy::{app::{App, Plugin, Update}, camera::Camera, ecs::{hierarchy::ChildOf, schedule::IntoScheduleConfigs, system::{ParamSet, Query, Res, ResMut, Single}, query::With}, input::{ButtonInput, keyboard::KeyCode, mouse::AccumulatedMouseMotion}, math::{Dir3, Mat4, Quat, Vec3}, shape::InfinitePlane3d, state::{condition::in_state, state::{OnEnter, OnExit, State}}, transform::{components::{GlobalTransform, Transform}, helper::TransformHelper}};
 
-use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{find_best_dir, orientation_rotation, reset_selected, reset_transform}, switch_main_state};
+use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{find_best_dir, reset_selected, reset_transform}, orientation::orientation_rotation, switch_main_state};
 
 
 pub(crate) struct BTGTranslationPlugin;
@@ -25,7 +25,7 @@ fn translation(
         Query<(&mut Transform, Option<&ChildOf>)>,
         TransformHelper,
     )>,
-    camera_s: Single<(&Camera, &GlobalTransform)>,
+    camera_s: Single<(&Camera, &GlobalTransform), With<crate::EditorCamera>>,
     axis_state: Res<State<AxisState>>,
     orientation_state: Res<State<OrientationState>>,
     keyboard_input: Res<ButtonInput<KeyCode>>,

@@ -1,6 +1,6 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{find_best_dir, orientation_rotation, reset_selected, reset_transform}, switch_main_state};
+use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, EditorCamera, OrientationState, SelectedEntity, helper::{find_best_dir, reset_selected, reset_transform}, orientation::orientation_rotation, switch_main_state};
 
 pub(crate) struct BTGRotationPlugin;
 
@@ -25,7 +25,7 @@ fn rotation(
         Query<(&mut Transform, Option<&ChildOf>)>,
         TransformHelper,
     )>,
-    camera_s: Single<(&Camera, &GlobalTransform)>,
+    camera_s: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
     axis_state: Res<State<AxisState>>,
     orientation_state: Res<State<OrientationState>>,
     window: Single<&Window>,

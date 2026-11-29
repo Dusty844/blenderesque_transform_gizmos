@@ -1,7 +1,7 @@
 use bevy::prelude::*;
-use bevy_mod_outline::{OutlinePlugin, OutlineVolume};
+use bevy_mod_outline::OutlineVolume;
 
-use crate::{action_history::{Action, BTGActionHistoryPlugin}, gizmos::{AxesGizmos, draw_gizmo_axes, set_gizmo_settings}, helper::{cycle_axis_states, reset_transform}, rotate::BTGRotationPlugin, scale::BTGScalePlugin, trackball::BTGTrackballPlugin, translate::BTGTranslationPlugin};
+use crate::{action_history::{Action, BTGActionHistoryPlugin}, axis::{AxisState, BTGAxisPlugin}, gizmos::{BTGGizmoPlugin, Dot}, orientation::{BTGOrientationPlugin, OrientationState}, rotate::BTGRotationPlugin, scale::BTGScalePlugin, trackball::BTGTrackballPlugin, translate::BTGTranslationPlugin};
 
 mod translate;
 mod trackball;
@@ -12,18 +12,25 @@ mod scale;
 
 mod action_history;
 
+mod orientation;
+
+mod axis;
+
 pub struct BlenderTransformGizmoPlugin;
 
 impl Plugin for BlenderTransformGizmoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((MeshPickingPlugin, OutlinePlugin::JUMP_FLOOD));
+        app.add_plugins(MeshPickingPlugin);
 
         app.add_plugins((
             BTGTranslationPlugin,
             BTGRotationPlugin,
             BTGScalePlugin,
             BTGTrackballPlugin,
-            BTGActionHistoryPlugin
+            BTGAxisPlugin,
+            BTGOrientationPlugin,
+            BTGActionHistoryPlugin,
+            BTGGizmoPlugin
         ));
 
         
@@ -34,43 +41,26 @@ impl Plugin for BlenderTransformGizmoPlugin {
         app.insert_resource(BlenderTransformKeybinds::default());
 
         app.init_state::<BlenderTransformGizmoState>();
-        app.init_state::<AxisState>();
-        app.init_state::<OrientationState>();
-        
         app.add_systems(Update, switch_main_state);
-
-        app.add_systems(Update,
-            switch_axis_state.run_if(
-                in_state(BlenderTransformGizmoState::None).nor_eager(in_state(BlenderTransformGizmoState::Trackball))
-        ));
+        
 
 
-        app.add_systems(OnExit(AxisState::Camera), reset_transform);
-        app.add_systems(OnExit(AxisState::X), reset_transform);
-        app.add_systems(OnExit(AxisState::Y), reset_transform);
-        app.add_systems(OnExit(AxisState::Z), reset_transform);
-        app.add_systems(OnExit(AxisState::PlaneYZ), reset_transform);
-        app.add_systems(OnExit(AxisState::PlaneXZ), reset_transform);
-        app.add_systems(OnExit(AxisState::PlaneXY), reset_transform);
 
-        app.add_systems(OnExit(OrientationState::Global), reset_transform);
-        app.add_systems(OnExit(OrientationState::Local), reset_transform);
-        app.add_systems(OnExit(OrientationState::View), reset_transform);
+
 
         app.add_systems(Last, handle_clicklist.run_if(
             in_state(BlenderTransformGizmoState::None)).after(switch_main_state)
         );
 
-        app.add_systems(Update, draw_gizmo_axes); // not sure if it's best here
-        app.add_systems(Startup, set_gizmo_settings);
 
-        app.init_gizmo_group::<AxesGizmos>();
         app.add_observer(selectable);
         
 
     }
 }
 
+#[derive(Clone, Copy, Reflect, Default, Component)]
+pub struct EditorCamera;
 
 #[derive(Resource, Clone, Copy, Reflect)]
 #[reflect(Resource)]
@@ -147,6 +137,8 @@ pub struct BlenderTransformSettings{
     pub scale_sensitivity: f32,
     pub trackball_sensitivity: f32,
     pub precision_multiplier: f32,
+    pub selected_color: Color,
+    pub selected_dot_size: f32,
 }
 
 impl Default for BlenderTransformSettings {
@@ -162,6 +154,8 @@ impl Default for BlenderTransformSettings {
             scale_sensitivity: 1.0,
             trackball_sensitivity: 1.0,
             precision_multiplier: 0.1,
+            selected_color: Color::srgb(0.9, 0.8, 0.05),
+            selected_dot_size: 3.0,
         }
     }
 }
@@ -179,25 +173,7 @@ pub enum BlenderTransformGizmoState{
     Trackball,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States, Reflect)]
-pub enum AxisState{
-    #[default]
-    Camera,
-    X,
-    Y,
-    Z,
-    PlaneYZ,
-    PlaneXZ,
-    PlaneXY,
-}
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States, Reflect)]
-pub enum OrientationState{
-    #[default]
-    Global,
-    Local,
-    View,
-}
 
 #[derive(Resource, Clone, Reflect, Default)]
 struct ClickList(
@@ -206,7 +182,7 @@ struct ClickList(
 
 
 fn selectable(
-    click: On<Pointer<Click>>,
+    click: On<PointerClick>,
     mut clicklist: ResMut<ClickList>)
 {
     clicklist.0.push(click.entity);
@@ -219,10 +195,12 @@ fn selectable(
 fn handle_clicklist(
     mut clicklist: ResMut<ClickList>,
     mut selected_entity: ResMut<SelectedEntity>,
-    t_q: Query<&GlobalTransform>,
     mut next_transform_state: ResMut<NextState<BlenderTransformGizmoState>>,
-    window_q: Single<Entity, With<Window>>,
     mut commands: Commands,
+    mut dot: Single<&mut Visibility, With<Dot>>,
+    t_q: Query<&GlobalTransform>,
+    window_q: Single<Entity, With<Window>>,
+    settings: Res<BlenderTransformSettings>,
 ) {
     let mut current = Entity::PLACEHOLDER;
     let mut transform = Transform::default();
@@ -246,10 +224,15 @@ fn handle_clicklist(
             commands.entity(selected_entity.entity).try_remove::<OutlineVolume>();
         }
         selected_entity.entity = current;
+        if current == Entity::PLACEHOLDER {
+            **dot = Visibility::Hidden;
+        } else {
+            **dot = Visibility::Inherited;
+        }
         commands.entity(selected_entity.entity).try_insert(OutlineVolume{
             visible: true,
             width: 2.0,
-            colour: Color::srgb(1.0, 1.0, 0.0),
+            colour: settings.selected_color,
         });
         selected_entity.start_transform = transform;
         next_transform_state.set(BlenderTransformGizmoState::None);
@@ -259,6 +242,8 @@ fn handle_clicklist(
     }
     
 }
+
+
 
 
 
@@ -336,80 +321,4 @@ pub(crate) fn switch_main_state(
     }
     
 }
-
-fn switch_axis_state(
-    axis_state: Res<State<AxisState>>,
-    orientation_state: Res<State<OrientationState>>,
-    mut next_axis_state: ResMut<NextState<AxisState>>,
-    mut next_orientation_state: ResMut<NextState<OrientationState>>,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    keybinds: Res<BlenderTransformKeybinds>,
-    settings: Res<BlenderTransformSettings>,
-){
-    //slightly less verbose, i might even want to move the keyboard stuff there too.
-    if keyboard_input.just_pressed(keybinds.x_axis_key){
-        if keyboard_input.pressed(keybinds.invert_key){
-            cycle_axis_states(
-                AxisState::PlaneYZ,
-                &axis_state,
-                next_axis_state.reborrow(),
-                &orientation_state,
-                next_orientation_state.reborrow(),
-                &settings
-            );
-        } else {
-            cycle_axis_states(
-                AxisState::X,
-                &axis_state,
-                next_axis_state.reborrow(),
-                &orientation_state,
-                next_orientation_state.reborrow(),
-                &settings
-            );
-        }
-    }
-    if keyboard_input.just_pressed(keybinds.y_axis_key){
-        if keyboard_input.pressed(keybinds.invert_key){
-            cycle_axis_states(
-                AxisState::PlaneXZ,
-                &axis_state,
-                next_axis_state.reborrow(),
-                &orientation_state,
-                next_orientation_state.reborrow(),
-                &settings
-            );
-        } else {
-            cycle_axis_states(
-                AxisState::Y,
-                &axis_state,
-                next_axis_state.reborrow(),
-                &orientation_state,
-                next_orientation_state.reborrow(),
-                &settings
-            );
-        }
-    }
-    if keyboard_input.just_pressed(keybinds.z_axis_key){
-        if keyboard_input.pressed(keybinds.invert_key){
-            cycle_axis_states(
-                AxisState::PlaneXY,
-                &axis_state,
-                next_axis_state.reborrow(),
-                &orientation_state,
-                next_orientation_state.reborrow(),
-                &settings
-            );
-        } else {
-            cycle_axis_states(
-                AxisState::Z,
-                &axis_state,
-                next_axis_state.reborrow(),
-                &orientation_state,
-                next_orientation_state.reborrow(),
-                &settings
-            );
-        }
-    }
-}
-
 
