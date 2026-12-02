@@ -1,6 +1,14 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, EditorCamera, OrientationState, SelectedEntity, helper::{find_best_dir, reset_selected, reset_transform}, orientation::orientation_rotation, switch_main_state};
+use crate::{BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, EditorCamera, SelectedEntity, helper::{find_best_dir, reset_selected, reset_transform}, switch_main_state};
+
+#[cfg(feature = "numeric_input")]
+use crate::numeric_input::NumericInput;
+#[cfg(feature = "orientation")]
+use crate::orientation::{OrientationState, orientation_rotation};
+#[cfg(feature = "axis")]
+use crate::axis::AxisState;
+
 
 pub(crate) struct BTGRotationPlugin;
 
@@ -26,12 +34,17 @@ fn rotation(
         TransformHelper,
     )>,
     camera_s: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
-    axis_state: Res<State<AxisState>>,
-    orientation_state: Res<State<OrientationState>>,
     window: Single<&Window>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
     settings: Res<BlenderTransformSettings>,
     keybinds: Res<BlenderTransformKeybinds>,
+    #[cfg(feature = "numeric_input")]
+    number_buf: Res<NumericInput>,
+    #[cfg(feature = "axis")]
+    axis_state: Res<State<AxisState>>,
+    #[cfg(feature = "orientation")]
+    orientation_state: Res<State<OrientationState>>,
+
 
 ) {
     let parent_gt = if let Ok(parent) = parent_q.get(selected_entity.entity) {
@@ -63,10 +76,17 @@ fn rotation(
     }
 
     selected_entity.accum_delta.x += delta;
-    
 
+    
+    #[cfg(not(feature = "orientation"))]
+    let orient_rot = parent_gt.rotation();
+    #[cfg(feature = "orientation")]
     let orient_rot = orientation_rotation(orientation_state.get(), &parent_gt, camera_gt);
 
+
+    #[cfg(not(feature = "axis"))]
+    let axis = camera_gt.forward();
+    #[cfg(feature = "axis")]
     let axis = match axis_state.get() {
         AxisState::Camera => camera_gt.forward(),
         AxisState::X | AxisState::PlaneYZ => {
@@ -82,11 +102,26 @@ fn rotation(
             find_best_dir(camera_gt.forward(), candidates.to_vec())
         }
     };
+
     let snap = settings.rotation_grid_snap.to_radians();
 
+    #[cfg(not(feature = "numeric_input"))]
     let mut angle = selected_entity.accum_delta.x;
 
-    if keyboard_input.pressed(keybinds.grid_snap){
+    #[cfg(feature = "numeric_input")]
+    let mut angle = if number_buf.active {
+        number_buf.delta.unwrap_or(0.0).to_radians()
+    } else {
+        selected_entity.accum_delta.x
+    };
+
+    #[cfg(not(feature = "numeric_input"))]
+    let active = false;
+    #[cfg(feature = "numeric_input")]
+    let active = number_buf.active;
+
+    
+    if keyboard_input.pressed(keybinds.grid_snap) && !active{
         angle = (angle / snap).round() * snap;
     }
 

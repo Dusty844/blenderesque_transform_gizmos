@@ -2,6 +2,7 @@ use bevy::prelude::*;
 
 use crate::{BlenderTransformGizmoState, SelectedEntity};
 
+
 pub(crate) fn find_best_dir(
     camera: Dir3,
     possible_normals: Vec<Dir3>,
@@ -18,11 +19,6 @@ pub(crate) fn find_best_dir(
     }
     return current;
 }
-
-
-
-
-
 
 pub(crate) fn set_global_transform(
     target_entity: Entity,
@@ -85,7 +81,7 @@ pub(crate) fn reset_transform(
        TransformHelper,
     )>,
     parent_q: Query<&ChildOf>,
-    
+    transform_state: Res<State<BlenderTransformGizmoState>>,
 ) {
     set_global_transform(
         selected_entity.entity,
@@ -94,5 +90,8 @@ pub(crate) fn reset_transform(
         parent_q
     );
     selected_entity.start_vp = Vec2::ZERO;
-    selected_entity.accum_delta = Vec2::ZERO;
+    selected_entity.accum_delta = match transform_state.get() {
+        BlenderTransformGizmoState::Scale => Vec2::ONE,
+        _ => Vec2::ZERO,
+    };
 }

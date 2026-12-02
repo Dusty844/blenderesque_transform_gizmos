@@ -1,6 +1,13 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, EditorCamera, OrientationState, SelectedEntity, helper::{reset_selected, reset_transform}, switch_main_state};
+#[cfg(feature = "numeric_input")]
+use crate::numeric_input::NumericInput;
+#[cfg(feature = "orientation")]
+use crate::orientation::{OrientationState, scale_p_r};
+#[cfg(feature = "axis")]
+use crate::axis::AxisState;
+
+use crate::{BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, EditorCamera, SelectedEntity, helper::{reset_selected, reset_transform}, switch_main_state};
 
 pub(crate) struct BTGScalePlugin;
 
@@ -26,11 +33,16 @@ fn scaling(
     )>,
     window: Single<&Window>,
     camera_s: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
-    axis_state: Res<State<AxisState>>,
-    orientation_state: Res<State<OrientationState>>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
     settings: Res<BlenderTransformSettings>,
     keybinds: Res<BlenderTransformKeybinds>,
+
+    #[cfg(feature = "numeric_input")]
+    number_buf: Res<NumericInput>,
+    #[cfg(feature = "axis")]
+    axis_state: Res<State<AxisState>>,
+    #[cfg(feature = "orientation")]
+    orientation_state: Res<State<OrientationState>>,
 
 ){
     let parent_gt = if let Ok(parent) = parent_q.get(selected_entity.entity) {
@@ -100,15 +112,22 @@ fn scaling(
 
     }
 
+    let mut factor = selected_entity.accum_delta.x;
 
-    let factor = selected_entity.accum_delta.x;
-
-    let p_r = match orientation_state.get() {
-        OrientationState::Local => current_transform.rotation, 
-        OrientationState::Global => Quat::IDENTITY,
-        OrientationState::View => camera_gt.rotation(),
+    #[cfg(feature = "numeric_input")]
+    if number_buf.active  && !number_buf.input.is_empty(){
+        factor = number_buf.delta.unwrap_or(1.0);
     };
-
+        
+    
+    #[cfg(not(feature = "orientation"))]
+    let p_r = current_transform.rotation;
+    #[cfg(feature = "orientation")]
+    let p_r = scale_p_r(*orientation_state.get(), current_transform.rotation, camera_gt.rotation());
+    
+    #[cfg(not(feature = "axis"))]
+    let mut k = Vec3::splat(factor);
+    #[cfg(feature = "axis")]
     let mut k = match axis_state.get() {
         AxisState::X => vec3(factor, 1.0, 1.0),
         AxisState::Y => vec3(1.0, factor, 1.0),
@@ -119,10 +138,15 @@ fn scaling(
         _ => Vec3::splat(factor),
     };
 
+    #[cfg(not(feature = "numeric_input"))]
+    let active = false;
+    #[cfg(feature = "numeric_input")]
+    let active = number_buf.active;
+
     // locking k instead of scale is probably the better idea, we do
     // all this stuff between then to deal with shear, it would be a pain to
     // reintroduce it.
-    if keyboard_input.pressed(keybinds.grid_snap){
+    if keyboard_input.pressed(keybinds.grid_snap) && !active{
         k = (k/settings.scale_grid_snap).round() * settings.scale_grid_snap;
     }
 

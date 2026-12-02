@@ -1,6 +1,15 @@
-use bevy::{app::{App, Plugin, Update}, camera::Camera, ecs::{hierarchy::ChildOf, schedule::IntoScheduleConfigs, system::{ParamSet, Query, Res, ResMut, Single}, query::With}, input::{ButtonInput, keyboard::KeyCode, mouse::AccumulatedMouseMotion}, math::{Dir3, Mat4, Quat, Vec3}, shape::InfinitePlane3d, state::{condition::in_state, state::{OnEnter, OnExit, State}}, transform::{components::{GlobalTransform, Transform}, helper::TransformHelper}};
+use bevy::{app::{App, Plugin, Update}, camera::Camera, ecs::{hierarchy::ChildOf, schedule::IntoScheduleConfigs, system::{ParamSet, Query, Res, ResMut, Single}, query::With}, input::{ButtonInput, keyboard::KeyCode, mouse::AccumulatedMouseMotion}, math::{Dir3, Vec3, Mat4}, shape::InfinitePlane3d, state::{condition::in_state, state::{OnEnter, OnExit, State}}, transform::{components::{GlobalTransform, Transform}, helper::TransformHelper}};
 
-use crate::{AxisState, BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, OrientationState, SelectedEntity, helper::{find_best_dir, reset_selected, reset_transform}, orientation::orientation_rotation, switch_main_state};
+#[cfg(feature = "numeric_input")]
+use crate::numeric_input::NumericInput;
+#[cfg(feature = "orientation")]
+use crate::orientation::{OrientationState, orientation_rotation, translate_p_r};
+
+#[cfg(feature = "axis")]
+use crate::axis::AxisState;
+
+
+use crate::{BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, SelectedEntity, helper::{find_best_dir, reset_selected, reset_transform}, switch_main_state};
 
 
 pub(crate) struct BTGTranslationPlugin;
@@ -26,11 +35,15 @@ fn translation(
         TransformHelper,
     )>,
     camera_s: Single<(&Camera, &GlobalTransform), With<crate::EditorCamera>>,
+    #[cfg(feature = "axis")]
     axis_state: Res<State<AxisState>>,
+    #[cfg(feature = "orientation")]
     orientation_state: Res<State<OrientationState>>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
     settings: Res<BlenderTransformSettings>,
     keybinds: Res<BlenderTransformKeybinds>,
+    #[cfg(feature = "numeric_input")]
+    number_buf: Res<NumericInput>,
 ){
     let parent_gt = if let Ok(parent) = parent_q.get(selected_entity.entity) {
         t_ps.p1().compute_global_transform(parent.0).unwrap_or_default()
@@ -60,8 +73,15 @@ fn translation(
     };
 
     let cam_normal = camera_gt.forward();
+
+    #[cfg(not(feature = "orientation"))]
+    let orient_rot = parent_gt.rotation();
+    #[cfg(feature = "orientation")]
     let orient_rot = orientation_rotation(orientation_state.get(), &parent_gt, camera_gt);
 
+    #[cfg(not(feature = "axis"))]
+    let normal = cam_normal;
+    #[cfg(feature = "axis")]
     let normal = match axis_state.get() {
         
         AxisState::PlaneYZ => orient_rot * Dir3::X,
@@ -106,12 +126,12 @@ fn translation(
 
     let mut offset = position - current_world_pos;
 
-    let p_r = match orientation_state.get() {
-        OrientationState::Local => parent_gt.rotation(),
-        OrientationState::Global => Quat::IDENTITY,
-        OrientationState::View => camera_gt.rotation(),
-    };
+    #[cfg(feature = "orientation")]
+    let p_r = translate_p_r(*orientation_state.get(), parent_gt.rotation(), camera_gt.rotation());
+    #[cfg(not(feature = "orientation"))]
+    let p_r = parent_gt.rotation();
 
+    #[cfg(feature = "axis")]
     match axis_state.get() {
         AxisState::X => {
             let local = p_r.inverse() * offset;
@@ -127,9 +147,25 @@ fn translation(
         }
         _ => {}
     }
-    current_transform.translation += offset;
 
-    if keyboard_input.pressed(keybinds.grid_snap){
+    #[cfg(not(feature = "numeric_input"))]
+    {
+        current_transform.translation += offset;
+    }
+
+    #[cfg(feature = "numeric_input")]
+    if number_buf.active{
+        current_transform.translation += numeric_translate(number_buf.delta.unwrap_or(0.0), *axis_state.get());
+    } else {
+        current_transform.translation += offset;
+    }
+    #[cfg(feature = "numeric_input")]
+    let active = number_buf.active;
+
+    #[cfg(not(feature = "numeric_input"))]
+    let active = false;
+    
+    if keyboard_input.pressed(keybinds.grid_snap) && !active {
         let local_space = p_r.inverse() * (current_transform.translation - selected_entity.start_transform.translation);
 
         let stepped = (local_space / settings.translation_grid_snap).round() * settings.translation_grid_snap;
@@ -150,3 +186,12 @@ fn translation(
                 
 }
 
+#[cfg(all(feature = "numeric_input", feature = "axis"))]
+fn numeric_translate(delta: f32, state: AxisState) -> Vec3 {
+    match state {
+        AxisState::X => Vec3::X * delta,
+        AxisState::Y => Vec3::Y * delta,
+        AxisState::Z => Vec3::Z * delta,
+        _ => Vec3::ZERO * delta,
+    }
+}

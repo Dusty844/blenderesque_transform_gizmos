@@ -2,17 +2,33 @@ use bevy::prelude::*;
 
 use crate::{BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, helper::reset_transform, orientation::{OrientationState, cycle_axis_states}};
 
+#[cfg_attr(feature = "reflect", derive(Reflect))]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States)]
+pub enum AxisState{
+    #[default]
+    Camera,
+    X,
+    Y,
+    Z,
+    PlaneYZ,
+    PlaneXZ,
+    PlaneXY,
+}
 
 pub(crate) struct BTGAxisPlugin;
 
 impl Plugin for BTGAxisPlugin{
     fn build(&self, app: &mut bevy::app::App) {
-        app.init_state::<AxisState>();
-
         app.add_systems(Update,
             switch_axis_state.run_if(
                 in_state(BlenderTransformGizmoState::None).nor_eager(in_state(BlenderTransformGizmoState::Trackball))
         ));
+
+        app.init_state::<AxisState>();
+
+        app.add_systems(Update, reset_axis.run_if(
+            state_changed::<BlenderTransformGizmoState>));
+
 
         app.add_systems(OnExit(AxisState::Camera), reset_transform);
         app.add_systems(OnExit(AxisState::X), reset_transform);
@@ -23,19 +39,6 @@ impl Plugin for BTGAxisPlugin{
         app.add_systems(OnExit(AxisState::PlaneXY), reset_transform);
         
     }
-}
-
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States, Reflect)]
-pub enum AxisState{
-    #[default]
-    Camera,
-    X,
-    Y,
-    Z,
-    PlaneYZ,
-    PlaneXZ,
-    PlaneXY,
 }
 
 
@@ -114,4 +117,6 @@ fn switch_axis_state(
     }
 }
 
-
+fn reset_axis(mut next_axis_state: ResMut<NextState<AxisState>>) {
+    next_axis_state.set(AxisState::Camera);
+}

@@ -1,8 +1,13 @@
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::transform::{TransformSystems, helper::TransformHelper};
 use bevy_mod_outline::{OutlinePlugin, OutlineVolume};
 
-use crate::{AxisState, BlenderTransformSettings, EditorCamera, OrientationState, SelectedEntity};
+use crate::{BlenderTransformSettings, EditorCamera, SelectedEntity};
+#[cfg(feature = "orientation")]
+use crate::orientation::OrientationState;
+#[cfg(feature = "axis")]
+use crate::axis::AxisState;
 
 pub struct BTGGizmoPlugin;
 
@@ -11,7 +16,9 @@ impl Plugin for BTGGizmoPlugin{
         app.add_plugins(OutlinePlugin::JUMP_FLOOD);
 
         app.add_systems(Startup, dot.spawn());
-        app.add_systems(Update, (draw_gizmo_axes, sync_selected_style));
+        app.add_systems(Update, sync_selected_style);
+        #[cfg(feature = "axis")]
+        app.add_systems(Update, draw_gizmo_axes);
         app.add_systems(PostUpdate, draw_ui_dot.before(TransformSystems::Propagate)); 
 
         app.add_systems(Startup, set_gizmo_settings);
@@ -26,7 +33,7 @@ impl Plugin for BTGGizmoPlugin{
 struct AxesGizmos;
 
 #[derive(Component, Default, Clone, Copy)]
-pub(crate) struct Dot;
+pub struct Dot;
 
 fn dot() -> impl SceneList {
     bsn_list! {
@@ -36,9 +43,11 @@ fn dot() -> impl SceneList {
         Dot
         Pickable::IGNORE
         Visibility::Hidden
+        RenderLayers::layer(1)
         --
         Camera2d
         Pickable::IGNORE
+        RenderLayers::layer(1)
         Camera {
             order: 100,
         }
@@ -52,18 +61,20 @@ fn draw_gizmo_axes(
     t_q: Query<&GlobalTransform>,
     mut gizmos: Gizmos<AxesGizmos>,
     orientation_state: Res<State<OrientationState>>,
-    cam: Single<(&Camera, &GlobalTransform), With<EditorCamera>>
+    cam: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
+    settings: Res<BlenderTransformSettings>,
 ){
     let pos = selected_entity.start_transform.translation;
 
-    let x_axis_color = Color::oklcha(0.5232, 0.1404, 13.84, 1.0);   // red
-    let y_axis_color = Color::oklcha(0.5050, 0.1315, 145.0, 1.0);  // green
-    let z_axis_color = Color::oklcha(0.4847, 0.1249, 253.08, 1.0);  // blue
+    let x_axis_color = settings.x_axis_color;
+    let y_axis_color = settings.y_axis_color;
+    let z_axis_color = settings.z_axis_color;
 
     let mut x_dir = Vec3::X;
     let mut y_dir = Vec3::Y;
     let mut z_dir = Vec3::Z;
 
+    #[cfg(feature = "orientation")]
     match orientation_state.get() {
         OrientationState::Global => {}
         OrientationState::Local => {
@@ -83,7 +94,15 @@ fn draw_gizmo_axes(
 
         }
     }
-
+    #[cfg(not(feature = "orientation"))]
+    if let Ok(parent) = parent_q.get(selected_entity.entity) {
+        if let Ok(p_t) = t_q.get(parent.0) {
+            x_dir = p_t.rotation() * x_dir;
+            y_dir = p_t.rotation() * y_dir;
+            z_dir = p_t.rotation() * z_dir;
+                    
+        }
+    }
 
     match state.get() {
         AxisState::X => {

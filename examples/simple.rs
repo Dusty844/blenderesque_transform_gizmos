@@ -1,19 +1,17 @@
 use bevy::{
-    dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin, InfiniteGridSettings}, input::common_conditions::input_toggle_active, prelude::*, window::{CursorGrabMode, CursorOptions}
+     dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin, InfiniteGridSettings}, prelude::*, window::{CursorGrabMode, CursorOptions}
 };
 
-
-
-use bevy_egui::EguiPlugin;
-use bevy_inspector_egui::quick::WorldInspectorPlugin;
 use blenderesque_transform_gizmos::*;
 
 
 fn main() {
     App::new()
-        .add_plugins((DefaultPlugins, BlenderTransformGizmoPlugin, InfiniteGridPlugin))
-        .add_plugins(EguiPlugin::default())
-        .add_plugins(WorldInspectorPlugin::default().run_if(input_toggle_active(true, KeyCode::Tab)))
+        .add_plugins((DefaultPlugins,
+            BlenderTransformGizmoPlugin,
+            InfiniteGridPlugin,
+            BTGInfoWindowPlugin, //spawns the text node and keeps it updated, optional
+        ))
         .add_systems(Startup, (scene.spawn(), toggle_cursor))
         .run();
 }

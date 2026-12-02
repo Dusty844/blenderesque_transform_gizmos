@@ -1,4 +1,7 @@
-use bevy::{app::{App, Plugin, PostUpdate, Update}, ecs::{entity::{Entity, EntityHashMap}, hierarchy::ChildOf, message::{Message, MessageMutator}, resource::Resource, system::{ParamSet, Query, Res, ResMut}}, input::{ButtonInput, keyboard::KeyCode}, prelude::ReflectResource, reflect::Reflect, transform::{components::Transform, helper::TransformHelper}};
+use bevy::{app::{App, Plugin, PostUpdate, Update}, ecs::{entity::{Entity, EntityHashMap}, hierarchy::ChildOf, message::{Message, MessageMutator}, resource::Resource, system::{ParamSet, Query, Res, ResMut}}, input::{ButtonInput, keyboard::KeyCode}, transform::{components::Transform, helper::TransformHelper}};
+
+#[cfg(feature = "reflect")]
+use bevy::{prelude::ReflectResource, reflect::Reflect};
 
 use crate::{BlenderTransformKeybinds, SelectedEntity, helper::set_global_transform};
 
@@ -20,15 +23,17 @@ impl Plugin for BTGActionHistoryPlugin {
 }
 
 
-#[derive(Resource, Clone, Default, Reflect)]
-#[reflect(Resource)]
+#[cfg_attr(feature = "reflect", derive(Reflect))]
+#[derive(Resource, Clone, Default)]
+#[cfg_attr(feature = "reflect", reflect(Resource))]
 pub struct ActionHistory{
     pub list: Vec<Action>,
     pub applied: EntityHashMap<usize>
 }
 
 
-#[derive(Clone, Copy, Reflect, Message)]
+#[cfg_attr(feature = "reflect", derive(Reflect))]
+#[derive(Clone, Copy, Message)]
 pub struct Action{
     pub entity: Entity,
     pub start_transform: Transform,
