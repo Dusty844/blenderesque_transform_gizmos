@@ -1,8 +1,24 @@
+#[cfg(any(
+    feature = "action_history",
+    feature = "orientation",
+    feature = "translation",
+    feature = "rotation",
+    feature = "scale",
+    feature = "trackball"
+))]
 use bevy::prelude::*;
 
+#[cfg(any(
+    feature = "orientation",
+    feature = "translation",
+    feature = "rotation",
+    feature = "scale",
+    feature = "trackball"
+))]
 use crate::{BlenderTransformGizmoState, SelectedEntity};
 
 
+#[cfg(all(feature = "axis", any(feature = "translation", feature = "rotation")))]
 pub(crate) fn find_best_dir(
     camera: Dir3,
     possible_normals: Vec<Dir3>,
@@ -20,10 +36,18 @@ pub(crate) fn find_best_dir(
     return current;
 }
 
+#[cfg(any(
+    feature = "action_history",
+    feature = "orientation",
+    feature = "translation",
+    feature = "rotation",
+    feature = "scale",
+    feature = "trackball"
+))]
 pub(crate) fn set_global_transform(
     target_entity: Entity,
     target_transform: Transform,
-    mut t_ps: ParamSet<(
+    t_ps: &mut ParamSet<(
         Query<(&mut Transform, Option<&ChildOf>)>,
        TransformHelper,
     )>,
@@ -50,6 +74,12 @@ pub(crate) fn set_global_transform(
     }
 }
 
+#[cfg(any(
+    feature = "translation",
+    feature = "rotation",
+    feature = "scale",
+    feature = "trackball"
+))]
 pub(crate) fn reset_selected(
     mut selected_entity: ResMut<SelectedEntity>,
     t_q: TransformHelper,
@@ -74,9 +104,16 @@ pub(crate) fn reset_selected(
     
 }
 
+#[cfg(any(
+    feature = "orientation",
+    feature = "translation",
+    feature = "rotation",
+    feature = "scale",
+    feature = "trackball"
+))]
 pub(crate) fn reset_transform(
     mut selected_entity: ResMut<SelectedEntity>,
-    t_ps: ParamSet<(
+    mut t_ps: ParamSet<(
         Query<(&mut Transform, Option<&ChildOf>)>,
        TransformHelper,
     )>,
@@ -86,7 +123,7 @@ pub(crate) fn reset_transform(
     set_global_transform(
         selected_entity.entity,
         selected_entity.start_transform,
-        t_ps,
+        &mut t_ps,
         parent_q
     );
     selected_entity.start_vp = Vec2::ZERO;
@@ -95,3 +132,17 @@ pub(crate) fn reset_transform(
         _ => Vec2::ZERO,
     };
 }
+
+#[cfg(feature = "rotation")]
+pub(crate) fn rotation_snap(v: &mut f32, step: f32, held: bool) {
+    if held && step != 0.0 {
+        *v = (*v / step).round() * step;
+    }
+}
+
+#[cfg(feature = "trackball")]
+pub(crate) fn trackball_snap(v: &mut Vec2, step: f32, held: bool) {
+    if held && step != 0.0 {
+        *v = (*v / step).round() * step;
+    }
+} 

@@ -1,11 +1,13 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, EditorCamera, SelectedEntity, helper::{find_best_dir, reset_selected, reset_transform}, switch_main_state};
+use crate::{BlenderTransformGizmoState, BlenderTransformSettings, EditorCamera, OperationTransformOps, SelectedEntity, helper::{reset_selected, reset_transform, rotation_snap}, read_transform_intent};
+#[cfg(feature = "axis")]
+use crate::helper::find_best_dir;
 
 #[cfg(feature = "numeric_input")]
 use crate::numeric_input::NumericInput;
-#[cfg(feature = "orientation")]
-use crate::orientation::{OrientationState, orientation_rotation};
+#[cfg(feature = "axis")]
+use crate::orientation::{OrientationState, parent_p_r};
 #[cfg(feature = "axis")]
 use crate::axis::AxisState;
 
@@ -19,8 +21,10 @@ impl Plugin for BTGRotationPlugin {
         app.add_systems(OnExit(BlenderTransformGizmoState::Rotate), reset_transform);
 
         app.add_systems(Update,
-            rotation.run_if(in_state(BlenderTransformGizmoState::Rotate)).before(switch_main_state)
-);
+            rotation.run_if(in_state(BlenderTransformGizmoState::Rotate))
+                .before(read_transform_intent)
+                .in_set(OperationTransformOps));
+
     }
 }
 
@@ -35,14 +39,12 @@ fn rotation(
     )>,
     camera_s: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
     window: Single<&Window>,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
     settings: Res<BlenderTransformSettings>,
-    keybinds: Res<BlenderTransformKeybinds>,
     #[cfg(feature = "numeric_input")]
     number_buf: Res<NumericInput>,
     #[cfg(feature = "axis")]
     axis_state: Res<State<AxisState>>,
-    #[cfg(feature = "orientation")]
+    #[cfg(feature = "axis")]
     orientation_state: Res<State<OrientationState>>,
 
 
@@ -71,17 +73,17 @@ fn rotation(
 
     let mut delta = v0.perp_dot(v1).atan2(v0.dot(v1)) * settings.rotation_sensitivity;
 
-    if keyboard_input.pressed(keybinds.precision){
+    if selected_entity.precision{
         delta *= settings.precision_multiplier;
     }
 
     selected_entity.accum_delta.x += delta;
 
     
-    #[cfg(not(feature = "orientation"))]
+    #[cfg(all(feature = "axis", not(feature = "orientation")))]
     let orient_rot = parent_gt.rotation();
-    #[cfg(feature = "orientation")]
-    let orient_rot = orientation_rotation(orientation_state.get(), &parent_gt, camera_gt);
+    #[cfg(all(feature = "axis", feature = "orientation"))]
+    let orient_rot = parent_p_r(orientation_state.get(), parent_gt.rotation(), camera_gt.rotation());
 
 
     #[cfg(not(feature = "axis"))]
@@ -103,7 +105,6 @@ fn rotation(
         }
     };
 
-    let snap = settings.rotation_grid_snap.to_radians();
 
     #[cfg(not(feature = "numeric_input"))]
     let mut angle = selected_entity.accum_delta.x;
@@ -119,11 +120,10 @@ fn rotation(
     let active = false;
     #[cfg(feature = "numeric_input")]
     let active = number_buf.active;
-
+    let step = settings.rotation_grid_snap.to_radians();
+    let snap = selected_entity.snap && !active;
     
-    if keyboard_input.pressed(keybinds.grid_snap) && !active{
-        angle = (angle / snap).round() * snap;
-    }
+    rotation_snap(&mut angle, step, snap);
 
     current_transform.rotate_axis(axis, angle);
 

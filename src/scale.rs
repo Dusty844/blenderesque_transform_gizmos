@@ -7,7 +7,7 @@ use crate::orientation::{OrientationState, scale_p_r};
 #[cfg(feature = "axis")]
 use crate::axis::AxisState;
 
-use crate::{BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, EditorCamera, SelectedEntity, helper::{reset_selected, reset_transform}, switch_main_state};
+use crate::{BlenderTransformGizmoState, BlenderTransformSettings, EditorCamera, OperationTransformOps, SelectedEntity, helper::{reset_selected, reset_transform}, read_transform_intent};
 
 pub(crate) struct BTGScalePlugin;
 
@@ -18,8 +18,10 @@ impl Plugin for BTGScalePlugin {
         app.add_systems(OnExit(BlenderTransformGizmoState::Scale), reset_transform);
 
         app.add_systems(Update,
-            scaling.run_if(in_state(BlenderTransformGizmoState::Scale)).before(switch_main_state)
-);
+            scaling.run_if(
+                in_state(BlenderTransformGizmoState::Scale))
+            .before(read_transform_intent)
+            .in_set(OperationTransformOps));
     }
 }
 
@@ -33,9 +35,7 @@ fn scaling(
     )>,
     window: Single<&Window>,
     camera_s: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
     settings: Res<BlenderTransformSettings>,
-    keybinds: Res<BlenderTransformKeybinds>,
 
     #[cfg(feature = "numeric_input")]
     number_buf: Res<NumericInput>,
@@ -64,7 +64,7 @@ fn scaling(
 
     let obj_to_start = (selected_entity.start_vp - centre).normalize();
 
-    if keyboard_input.pressed(keybinds.precision){
+    if selected_entity.precision{
 
         let dot = obj_to_start.dot(mouse_motion.delta.normalize_or_zero());
 
@@ -112,7 +112,10 @@ fn scaling(
 
     }
 
+    #[cfg(feature = "numeric_input")]
     let mut factor = selected_entity.accum_delta.x;
+    #[cfg(not(feature = "numeric_input"))]
+    let factor = selected_entity.accum_delta.x;
 
     #[cfg(feature = "numeric_input")]
     if number_buf.active  && !number_buf.input.is_empty(){
@@ -146,7 +149,7 @@ fn scaling(
     // locking k instead of scale is probably the better idea, we do
     // all this stuff between then to deal with shear, it would be a pain to
     // reintroduce it.
-    if keyboard_input.pressed(keybinds.grid_snap) && !active{
+    if selected_entity.snap && !active{
         k = (k/settings.scale_grid_snap).round() * settings.scale_grid_snap;
     }
 

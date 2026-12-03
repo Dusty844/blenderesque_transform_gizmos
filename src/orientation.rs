@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use crate::{BlenderTransformGizmoState, BlenderTransformSettings, axis::AxisState, helper::reset_transform};
+use crate::{BlenderTransformGizmoState, BlenderTransformSettings, helper::reset_transform, read_transform_intent};
 
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States)]
@@ -11,6 +11,21 @@ pub enum OrientationState{
     View,
 }
 
+#[derive(Clone, Copy, Message)]
+pub struct OrientationIntent{
+    pub switch: OrientationState,
+}
+
+#[cfg(all(feature = "axis", feature = "input"))]
+impl OrientationIntent {
+    pub fn new(switch: OrientationState) -> Self {
+        Self {
+            switch
+        }
+    }
+} 
+
+
 // orientation file & plugin
 
 pub struct BTGOrientationPlugin;
@@ -19,6 +34,8 @@ impl Plugin for BTGOrientationPlugin {
     fn build(&self, app: &mut bevy::app::App) {
         
         app.init_state::<OrientationState>();
+        app.add_message::<OrientationIntent>();
+
 
         app.add_systems(OnExit(OrientationState::Global), reset_transform);
         app.add_systems(OnExit(OrientationState::Local), reset_transform);
@@ -27,38 +44,21 @@ impl Plugin for BTGOrientationPlugin {
         app.add_systems(Update, reset_orientation.run_if(
             state_changed::<BlenderTransformGizmoState>));
 
+        app.add_systems(PostUpdate, read_orientation_intent.before(read_transform_intent));
+
 
     }
 }
 
-
-pub(crate) fn cycle_axis_states(
-    first_state: AxisState,
-    axis_state: &Res<State<AxisState>>,
-    mut next_axis_state: Mut<NextState<AxisState>>,
-    orientation_state: &Res<State<OrientationState>>,
-    mut next_orientation_state: Mut<NextState<OrientationState>>,
-    settings: &Res<BlenderTransformSettings>,
-    
+fn read_orientation_intent(
+    mut intent_r: MessageReader<OrientationIntent>,
+    mut next_axis: ResMut<NextState<OrientationState>>,
 ){
-    if *axis_state.get() == first_state {
-        if *orientation_state.get() == settings.default_orientation {
-            if settings.default_orientation == OrientationState::Global {
-                next_orientation_state.set(OrientationState::Local);
-            } else {
-                next_orientation_state.set(OrientationState::Global);
-            }
-        } else {
-            next_axis_state.set(AxisState::Camera);
-            next_orientation_state.set(settings.default_orientation);
-        }
-
-        
-    } else {
-        next_axis_state.set(first_state);
-        next_orientation_state.set(settings.default_orientation);
+    for intent in intent_r.read() {
+        next_axis.set(intent.switch);
     }
 }
+
 
 fn reset_orientation(
     settings: Res<BlenderTransformSettings>,
@@ -67,14 +67,7 @@ fn reset_orientation(
     next_orientation_state.set(settings.default_orientation);
 }
 
-pub(crate) fn translate_p_r(orientation_state: OrientationState, parent: Quat, cam: Quat) -> Quat {
-    match orientation_state {
-        OrientationState::Local => parent,
-        OrientationState::Global => Quat::IDENTITY,
-        OrientationState::View => cam,
-    }
-}
-
+#[cfg(feature = "scale")]
 pub(crate) fn scale_p_r(orientation_state: OrientationState, current: Quat, cam: Quat) -> Quat {
     match orientation_state {
         OrientationState::Local => current,
@@ -83,15 +76,19 @@ pub(crate) fn scale_p_r(orientation_state: OrientationState, current: Quat, cam:
     }
 }
 
-pub(crate) fn orientation_rotation(
+#[cfg(any(
+    all(feature = "orientation", feature = "translation"),
+    all(feature = "axis", feature = "rotation")
+))]
+pub(crate) fn parent_p_r(
     orientation: &OrientationState,
-    parent_gt: &GlobalTransform,
-    camera_gt: &GlobalTransform,
+    parent: Quat,
+    cam: Quat,
 ) -> Quat {
     match orientation {
-        OrientationState::Local => parent_gt.rotation(),
+        OrientationState::Local => parent,
         OrientationState::Global => Quat::IDENTITY,
-        OrientationState::View => camera_gt.rotation(),
+        OrientationState::View => cam,
     }
 }
 

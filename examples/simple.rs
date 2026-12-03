@@ -46,7 +46,7 @@ fn scene() -> impl SceneList {
         Transform::from_xyz(4.0, 8.0, 4.0)
         --
         Camera3d
-        Transform::from_xyz(-2.5, 4.5, 9.0).looking_at(Vec3::ZERO, Vec3::Y)
+        Transform::from_xyz(-4.5, 7.0, 16.0).looking_at(Vec3::ZERO, Vec3::Y)
         EditorCamera
         --
         InfiniteGrid

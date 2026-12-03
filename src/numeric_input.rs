@@ -40,9 +40,10 @@ fn numeric_input(
         match ev.logical_key {
             Key::Backspace => {
                 buf.input.pop();
-                let Ok(value) = eval(normalize(&buf.input)) else {return;};
                 if is_complete(&buf.input) {
-                    buf.delta = Some(value.val_num_f32());
+                    if let Ok(value) = eval(normalize(&buf.input)) {
+                        buf.delta = Some(value.val_num_f32());
+                    }                            
                 }
                 if buf.input.is_empty(){
                     buf.active = false;
@@ -59,10 +60,14 @@ fn numeric_input(
                     if text.contains(|c| is_allowed(c)) && (allowed || scale)
                     {
                         buf.active = true;
+                        if buf.input.is_empty() {
+                            buf.delta = None;
+                        }
                         buf.input.extend(text.chars().filter(|c| is_allowed(*c)));
-                        let Ok(value) = eval(normalize(&buf.input)) else {return;};
                         if is_complete(&buf.input) {
-                            buf.delta = Some(value.val_num_f32());
+                            if let Ok(value) = eval(normalize(&buf.input)) {
+                                buf.delta = Some(value.val_num_f32());
+                            }                            
                         }
                     } 
 

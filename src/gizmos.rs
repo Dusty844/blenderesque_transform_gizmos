@@ -4,7 +4,7 @@ use bevy::transform::{TransformSystems, helper::TransformHelper};
 use bevy_mod_outline::{OutlinePlugin, OutlineVolume};
 
 use crate::{BlenderTransformSettings, EditorCamera, SelectedEntity};
-#[cfg(feature = "orientation")]
+#[cfg(feature = "axis")]
 use crate::orientation::OrientationState;
 #[cfg(feature = "axis")]
 use crate::axis::AxisState;
@@ -54,16 +54,21 @@ fn dot() -> impl SceneList {
     }
 }
 
+#[cfg(feature = "axis")]
 fn draw_gizmo_axes(
     state: Res<State<AxisState>>,
     selected_entity: Res<SelectedEntity>,
     parent_q: Query<&ChildOf>,
     t_q: Query<&GlobalTransform>,
     mut gizmos: Gizmos<AxesGizmos>,
+    #[cfg(feature = "orientation")]
     orientation_state: Res<State<OrientationState>>,
     cam: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
     settings: Res<BlenderTransformSettings>,
 ){
+    if selected_entity.entity == Entity::PLACEHOLDER {
+        return;
+    }
     let pos = selected_entity.start_transform.translation;
 
     let x_axis_color = settings.x_axis_color;

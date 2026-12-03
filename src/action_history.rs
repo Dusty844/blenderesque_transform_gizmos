@@ -1,9 +1,9 @@
-use bevy::{app::{App, Plugin, PostUpdate, Update}, ecs::{entity::{Entity, EntityHashMap}, hierarchy::ChildOf, message::{Message, MessageMutator}, resource::Resource, system::{ParamSet, Query, Res, ResMut}}, input::{ButtonInput, keyboard::KeyCode}, transform::{components::Transform, helper::TransformHelper}};
+use bevy::{app::{App, Plugin, PostUpdate, Update}, ecs::{entity::{Entity, EntityHashMap}, hierarchy::ChildOf, message::{Message, MessageMutator, PopulatedMessageReader}, resource::Resource, system::{ParamSet, Query, ResMut}}, transform::{components::Transform, helper::TransformHelper}};
 
 #[cfg(feature = "reflect")]
 use bevy::{prelude::ReflectResource, reflect::Reflect};
 
-use crate::{BlenderTransformKeybinds, SelectedEntity, helper::set_global_transform};
+use crate::{helper::set_global_transform};
 
 
 
@@ -15,6 +15,7 @@ impl Plugin for BTGActionHistoryPlugin {
     fn build(&self, app: &mut App){
         app.insert_resource(ActionHistory::default());
         app.add_message::<Action>();
+        app.add_message::<ReversionIntent>();
 
         app.add_systems(PostUpdate,collect_actions);
         app.add_systems(Update, undo_redo);
@@ -40,63 +41,67 @@ pub struct Action{
     pub end_transform: Transform,
 }
 
+#[cfg_attr(feature = "reflect", derive(Reflect))]
+#[derive(Clone, Copy, Message)]
+pub struct ReversionIntent{
+    pub redo: bool,
+    pub entity: Option<Entity>,
+}
+
 
 fn undo_redo(
-    selected_entity: Res<SelectedEntity>,
-    t_ps: ParamSet<(
+    mut t_ps: ParamSet<(
         Query<(&mut Transform, Option<&ChildOf>)>,
        TransformHelper,
     )>,
     parent_q: Query<&ChildOf>,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    keybinds: Res<BlenderTransformKeybinds>,
+    mut reverse: PopulatedMessageReader<ReversionIntent>,
     mut history: ResMut<ActionHistory>,
 ) {
 
-    let main_mod = keyboard_input.pressed(keybinds.modifier);
-    let second_mod = keyboard_input.pressed(keybinds.redo_modifier);
-    let main_key = keyboard_input.just_pressed(keybinds.undo_redo);
+    if !reverse.is_empty() {
+        let history = &mut *history;
 
+        for rev_rq in reverse.read() {
+            let Some(target) = rev_rq.entity.or_else(||
+                find_global_target(history, rev_rq.redo)) else {
+                continue;
+            };
 
-    if !(main_mod && main_key) {
-        return;
+            let applied = history.applied.get(&target).copied().unwrap_or(0);
+            let mut target_list = history.list.iter().filter(
+                |a| a.entity == target 
+            );
+
+            let new_transform = if rev_rq.redo {
+                let Some(action) = target_list.nth(applied) else {continue;};
+                let t = action.end_transform;
+                history.applied.insert(target, applied + 1);
+                t
+            } else {
+                if applied == 0 {
+                    continue;
+                }
+                let Some(action) = target_list.nth(applied - 1) else {continue;};
+                let t = action.start_transform;
+                history.applied.insert(target, applied - 1);
+                t
+            };
+            set_global_transform(target, new_transform,&mut t_ps, parent_q);
+            
+        }
+        
     }
 
     
 
-    let history = &mut *history;
 
-    let target = if selected_entity.entity == Entity::PLACEHOLDER {
-        let Some(entity) = find_global_target(history, second_mod)
-        else { return; };
 
-        entity
-    } else {
-        selected_entity.entity
-    };
+    
 
-    let applied = history.applied.get(&target).copied().unwrap_or(0);
+    
 
-    let mut target_list = history.list.iter().filter(
-        |a| a.entity == target
-    );
-
-    let new_transform = if !second_mod {
-        if applied == 0 {
-            return;
-        }
-        let Some(action) = target_list.nth(applied - 1) else {return; };
-        let t = action.start_transform;
-        history.applied.insert(target, applied - 1);
-        t
-    } else {
-        let Some(action) = target_list.nth(applied) else {return; };
-        let t = action.end_transform;
-        history.applied.insert(target, applied + 1);
-        t
-    };
-
-    set_global_transform(target, new_transform, t_ps, parent_q);
+    
     
 }
 

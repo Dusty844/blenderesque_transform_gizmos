@@ -1,6 +1,6 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{BlenderTransformGizmoState, BlenderTransformKeybinds, BlenderTransformSettings, SelectedEntity, helper::{reset_selected, reset_transform}, switch_main_state};
+use crate::{BlenderTransformGizmoState, BlenderTransformSettings, OperationTransformOps, SelectedEntity, helper::{reset_selected, reset_transform, trackball_snap}, read_transform_intent};
 
 pub(crate) struct BTGTrackballPlugin;
 
@@ -11,8 +11,9 @@ impl Plugin for BTGTrackballPlugin {
         app.add_systems(OnExit(BlenderTransformGizmoState::Trackball), reset_transform);
 
         app.add_systems(Update,
-            trackball_rotation.run_if(in_state(BlenderTransformGizmoState::Trackball)).before(switch_main_state)
-);
+            trackball_rotation.run_if(in_state(BlenderTransformGizmoState::Trackball))
+                .before(read_transform_intent)
+                .in_set(OperationTransformOps));
     }
 }
 
@@ -24,10 +25,7 @@ fn trackball_rotation(
         Query<(&mut Transform, Option<&ChildOf>)>,
         TransformHelper,
     )>,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
     settings: Res<BlenderTransformSettings>,
-    keybinds: Res<BlenderTransformKeybinds>,
-
 ){
     let parent_gt = if let Ok(parent) = parent_q.get(selected_entity.entity) {
         t_ps.p1().compute_global_transform(parent.0).unwrap_or_default()
@@ -41,20 +39,19 @@ fn trackball_rotation(
     delta.x = delta.x.to_radians();
     delta.y = delta.y.to_radians();
     delta *= settings.trackball_sensitivity;
-    if keyboard_input.pressed(keybinds.precision){
+    if selected_entity.precision{
         delta *= settings.precision_multiplier;
     }
 
     selected_entity.accum_delta += delta;
-    // roughly 720 degrees from centre to left / right side at my resolution to match blender
 
     let mut angle = selected_entity.accum_delta;
+    
+    let step = settings.trackball_grid_snap.to_radians();
+    let snap = selected_entity.snap;
+    
+    trackball_snap(&mut angle, step, snap);
 
-    if keyboard_input.pressed(keybinds.grid_snap){
-        let snap = settings.trackball_grid_snap.to_radians();
-
-        angle = (angle / snap).round() * snap;
-    }
 
     current_transform.rotate_y(angle.x);
     current_transform.rotate_x(angle.y);
