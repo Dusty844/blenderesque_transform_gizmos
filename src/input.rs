@@ -1,3 +1,89 @@
+//! The default input layer.
+//!
+//! This module handles all device input, including mouse clicks, key presses and text.
+//!
+//! It makes changes to the state of the plugin by writing messages with [`TransformIntent`],
+//! and when enabled, [`AxisIntent`], [`OrientationIntent`] and [`ReversionIntent`]. The `snap` and
+//! `precision` bools on [`SelectedEntity`] are also modified to enable or disable grid snap and
+//! precision modes on the operation.
+//!
+//! The default input however, uses bevy's default keyboard and mouse input, with one keyboard
+//! input for each action, along with some hard coded mouse input. And so is very rigid, even with the
+// keybinds resource.
+//!
+//! if you find the default input does not suit your needs, then i would recommend disabling the
+//! `input` feature and reimplementing it yourself, using the struct and message writers described
+//! above.
+//!
+//! | Struct / Message | application by you | application by the crate |
+//! |---|---|---|
+//! | [`TransformIntent::Start(state)`] | use to set a new state from idle or to change states, but not to cancel altogether | captures the entity's transform and current cursor postion and saves it, resets accum_delta to `Vec2::ONE` for scale and `Vec2::ZERO` otherwise |
+//! | [`TransformIntent::Confirm`] | used to confirm and save an operation  | captures the entity's transform and uses it to create an action to be used by the history plugin/feature. copies said result to `start_transform`, which it then promptly gets reset to.  |
+//! | [`TransformIntent::Exit`] | used to cancel an operation  | resets the entities transform (as done in confirm) but without saving anything. [`TransformIntent::Start(state)`] can be used instead, but this is more correct. |
+//! | [`AxisIntent`] | used to change the current axis state, including none, `X/Y/Z` and the respective plane versions | sets the [`AxisState`], which is then used by the operations other than trackball. |
+//! | [`OrientationIntent`] | used to change the orientation state, includes `Local` `Global` & `View` | sets the [`OrientationState`], which is then used in the operations (other than trackball). |
+//! | [`ReversionIntent`] | used to trigger an undo or redo, depending on the enum branch (self explanatory) | Triggers an undo or redo, if an entity is selected via [`SelectedEntity`], then the local history of that specific entity will be undone/redone. If an entity is not selected (`entity == Entity::PLACEHOLDER`), then the most recent action/least recent undo will be undone/redone. |
+//! | [`SelectedEntity`] | used to set the current entity, as well as set the current status of grid snap and precision modes | Handles the current Action before being commited. also is the source of truth internally to whether grid snap or precision are enabled. |
+//! | [`OperationTransformOps`] | put input before this system set in update (any ui updates after) | The system set where the operations take place, i.e translation, rotation, scale and trackball rotation. |
+//!
+//! Intents may be written any time before PostUpdate, particularly `read_transform_intent`.
+//!
+//! Anything that writes snap or precision ([`SelectedEntity`]) needs to be before the
+//! [`OperationTransformOps`] system set. so that there is no frame gap between input and action.
+//!
+//! # Simple Example
+//!
+//! ```rust,no_run
+//! use bevy::prelude::*;
+//! use blenderesque_transform_gizmos::*;
+//!
+//! fn my_transform_keys(
+//!     keys: Res<ButtonInput<KeyCode>>,
+//!     state: Res<State<BlenderTransformGizmoState>>,
+//!     mut intent: MessageWriter<TransformIntent>,
+//! ) {
+//!     use BlenderTransformGizmoState as S;
+//!
+//!     if keys.just_pressed(KeyCode::KeyW) && *state.get() != S::Translate {
+//!         intent.write(TransformIntent::Start(S::Translate));
+//!     }
+//!     if keys.just_pressed(KeyCode::KeyE) && *state.get() != S::Trackball {
+//!
+//!         // pressing rotate twice initiates a trackball rotation operation
+//!         if *state.get() == S::Rotate {
+//!             intent.write(TransformIntent::Start(S::Trackball));
+//!         } else {
+//!             intent.write(TransformIntent::Start(S::Rotate));
+//!         }
+//!     }
+//!     if keys.just_pressed(KeyCode::KeyS) && *state.get() != S::Scale {
+//!         intent.write(TransformIntent::Start(S::Scale));
+//!     }
+//!     if keys.just_pressed(KeyCode::Escape) {
+//!         intent.write(TransformIntent::Exit);
+//!     }
+//!     if keys.just_pressed(KeyCode::Enter) && *state.get() != S::None {
+//!         intent.write(TransformIntent::Confirm);
+//!     }
+//!
+//! }
+//!
+//! ```
+//!
+//! Selection also needs to be replaced if input is disabled, which just looks like using
+//! mesh picking or something else to set the Entity field in [`SelectedEntity`]. set to
+//! `Entity::PLACEHOLDER` if you want no entity selected.
+//!
+//! Clearing selection during an operation is untested behaviour and probably breaks things. if you
+//! need to unselect, check if an operation is current using the [`BlenderTransformGizmoState`], and
+//! cancel or confirm the current operation using the intent.
+//!
+//! Safeguards to stop this behaviour may be implemented later down the line.
+//!
+//! `ClickList` & `BlenderTransformKeybinds` are the property of this feature / module, if you want
+//! your own input, you'll obviously have to make your own versions of these.
+
+
 use bevy::prelude::*;
 #[cfg(feature = "action_history")]
 use crate::action_history::ReversionIntent;
@@ -66,29 +152,46 @@ impl Plugin for BTGInputPlugin {
     }
 }
 
+/// The keybinds resource that holds all the 
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[cfg_attr(feature = "reflect", reflect(Resource))]
 #[derive(Resource, Clone, Copy)]
 pub struct BlenderTransformKeybinds{
+    /// Key to initiate translation
     pub translation_key: KeyCode,
+    /// Key to initiate rotation and trackball rotation
     pub rotation_key: KeyCode,
+    /// Key to initiate scale
     pub scale_key: KeyCode,
+    /// Key to enter lock to or about the X axis
     #[cfg(feature = "axis")]
     pub x_axis_key: KeyCode,
+    /// Key to enter lock to or about the Y axis
     #[cfg(feature = "axis")]
     pub y_axis_key: KeyCode,
+    /// Key to enter lock to or about the Z axis
     #[cfg(feature = "axis")]
     pub z_axis_key: KeyCode,
+    /// Key to enable invert mode, causing any of the axis keys to instead enter into the respective
+    /// plane mode
     #[cfg(feature = "axis")]
     pub invert_key: KeyCode,
+    /// Key to enable the grid snap, release of the key disables grid snap
     pub grid_snap: KeyCode,
+    /// Key to enable the precision, release of the key disables precision
     pub precision: KeyCode,
+    /// Key to exit the current operation
     pub exit_key: KeyCode,
+    /// Key to confirm the current operation
     pub confirm_key: KeyCode,
+    /// Key to trigger undo
     #[cfg(feature = "action_history")]
     pub undo_redo: KeyCode,
+    /// Key to trigger redo instead of undo, when held alongside `undo_redo`
     #[cfg(feature = "action_history")]
     pub redo_modifier: KeyCode,
+    /// Additional modifier used for undo redo, so that the keys can be `Ctrl+Z` & `Ctrl+Shift+Z`,
+    /// this is an example of why you may want to make your own input.
     #[cfg(feature = "action_history")]
     pub modifier: KeyCode,
 }
