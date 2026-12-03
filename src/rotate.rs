@@ -6,7 +6,7 @@ use crate::helper::find_best_dir;
 
 #[cfg(feature = "numeric_input")]
 use crate::numeric_input::NumericInput;
-#[cfg(feature = "axis")]
+#[cfg(all(feature = "axis", feature = "orientation"))]
 use crate::orientation::{OrientationState, parent_p_r};
 #[cfg(feature = "axis")]
 use crate::axis::AxisState;
@@ -44,7 +44,7 @@ fn rotation(
     number_buf: Res<NumericInput>,
     #[cfg(feature = "axis")]
     axis_state: Res<State<AxisState>>,
-    #[cfg(feature = "axis")]
+    #[cfg(all(feature = "axis", feature = "orientation"))]
     orientation_state: Res<State<OrientationState>>,
 
 

@@ -1,5 +1,6 @@
 #[cfg(any(
     feature = "action_history",
+    feature = "axis",
     feature = "orientation",
     feature = "translation",
     feature = "rotation",
@@ -9,6 +10,7 @@
 use bevy::prelude::*;
 
 #[cfg(any(
+    feature = "axis",
     feature = "orientation",
     feature = "translation",
     feature = "rotation",
@@ -38,6 +40,7 @@ pub(crate) fn find_best_dir(
 
 #[cfg(any(
     feature = "action_history",
+    feature = "axis",
     feature = "orientation",
     feature = "translation",
     feature = "rotation",
@@ -105,6 +108,7 @@ pub(crate) fn reset_selected(
 }
 
 #[cfg(any(
+    feature = "axis",
     feature = "orientation",
     feature = "translation",
     feature = "rotation",

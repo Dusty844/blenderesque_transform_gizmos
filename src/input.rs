@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use crate::action_history::ReversionIntent;
 #[cfg(feature = "axis")]
 use crate::axis::{AxisIntent, AxisState};
-#[cfg(feature = "axis")]
+#[cfg(all(feature = "axis", feature = "orientation"))]
 use crate::orientation::{OrientationIntent, OrientationState};
 #[cfg(feature = "gizmos")]
 use crate::{gizmos::Dot};
@@ -13,7 +13,9 @@ use bevy_mod_outline::OutlineVolume;
 
 
 
-#[cfg(any(feature = "axis", feature = "gizmos"))]
+#[cfg(any(feature = "gizmos",
+    all(feature = "axis", feature = "orientation")
+))]
 use crate::BlenderTransformSettings;
 use crate::{OperationTransformOps, TransformIntent};
 use crate::{BlenderTransformGizmoState, SelectedEntity};
@@ -274,8 +276,11 @@ fn switch_axis_state(
 
     cycle_axis_states(
         target,
+        #[cfg(feature = "orientation")]
         settings,
+        #[cfg(feature = "orientation")]
         orientation_state,
+        #[cfg(feature = "orientation")]
         orientation_intent_w,
         axis_state,
         axis_intent_w

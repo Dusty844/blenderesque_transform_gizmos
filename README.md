@@ -72,7 +72,7 @@ fn setup(
     ));
 
     commands.spawn((
-        PointLight { shadow_maps_enabled: true },
+        PointLight { shadow_maps_enabled: true, ..default() },
         Transform::from_xyz(4.0, 8.0, 4.0),
     ));
 

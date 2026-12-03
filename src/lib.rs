@@ -1,9 +1,13 @@
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![doc = include_str!("../README.md")]
+
 use bevy::prelude::*;
 
 #[cfg(feature = "action_history")]
 use crate::action_history::{BTGActionHistoryPlugin, Action};
 #[cfg(feature = "axis")]
 use crate::axis::BTGAxisPlugin;
+#[cfg_attr(docsrs, doc(cfg(feature = "axis")))]
 #[cfg(all(feature = "axis",
     any(feature = "translation", feature = "rotation", feature = "scale")
 ))]
@@ -12,8 +16,10 @@ use crate::axis::AxisState;
 use crate::gizmos::{BTGGizmoPlugin};
 #[cfg(feature = "input")]
 use crate::input::{BTGInputPlugin};
+#[cfg_attr(docsrs, doc(cfg(feature = "numeric_input")))]
 #[cfg(feature = "numeric_input")]
 use crate::numeric_input::{BTGNumericInputPlugin, NumericInput};
+#[cfg_attr(docsrs, doc(cfg(feature = "orientation")))]
 #[cfg(feature = "orientation")]
 use crate::orientation::{BTGOrientationPlugin, OrientationState};
 #[cfg(all(feature = "translation", feature = "orientation"))]
@@ -28,15 +34,15 @@ use crate::{trackball::BTGTrackballPlugin, helper::trackball_snap};
 use crate::translate::BTGTranslationPlugin;
 
 #[cfg(feature = "numeric_input")]
-mod numeric_input;
+pub mod numeric_input;
 #[cfg(feature = "action_history")]
-mod action_history;
+pub mod action_history;
 #[cfg(feature = "axis")]
-mod axis;
+pub mod axis;
 #[cfg(feature = "gizmos")]
 pub mod gizmos;
 #[cfg(feature = "orientation")]
-mod orientation;
+pub mod orientation;
 #[cfg(feature = "rotation")]
 mod rotate;
 #[cfg(feature = "scale")]
@@ -46,9 +52,10 @@ mod trackball;
 #[cfg(feature = "translation")]
 mod translate;
 #[cfg(feature = "input")]
-mod input;
+pub mod input;
 
-
+/// The system set in which all the operations live, any input you wish to do should be run before
+/// this. and information gathering like the ui text function after.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OperationTransformOps;
 
@@ -103,19 +110,33 @@ impl Plugin for BlenderTransformGizmoPlugin {
     }
 }
 
+/// Tag component for the active editor camera 
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[derive(Clone, Copy, Default, Component)]
 pub struct EditorCamera;
 
+
+
+/// Which entity the gizmos currently operate on, along with the state of the current operation.
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[cfg_attr(feature = "reflect", reflect(Resource))]
 #[derive(Resource, Clone, Copy)]
 pub struct SelectedEntity{
+    /// The current selected entity, needs to be set if input is off.
+    /// `entity == Entity::PLACEHOLDER` indicates that there is no selected entity, and is therefore
+    /// what entity should be set to if nothing is selected.
     pub entity: Entity,
+    /// World-space transform captured at the beginning of the operation. used internally
     pub start_transform: Transform,
+    /// Cursor position captured at the beginning of the operation. used internally.
     pub start_vp: Vec2,
+    /// Accumulated mouse delta, in the operations own units
     pub accum_delta: Vec2,
+    /// Check for Grid snap, written by default in input, set this otherwise to enable grid snap in
+    /// the current operation.
     pub snap: bool,
+    /// Check for precision, written by default in input, set this otherwise to enable precision
+    /// mode in the current operation
     pub precision: bool,
 }
 
@@ -135,44 +156,64 @@ impl Default for SelectedEntity{
 
 
 
-
+/// The global settings resource for the plugin
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[cfg_attr(feature = "reflect", reflect(Resource))]
 #[derive(Resource, Clone, Copy)]
 pub struct BlenderTransformSettings{
+    /// The orientation that operations start off as. requires the `orientation` feature.
     #[cfg(feature = "orientation")]
     pub default_orientation: OrientationState,
+    /// To what value the translation will snap to under grid snap, 1.0 will force object to snap to
+    /// the nearest whole number position (depending on the active orientation) 0.5 in 0.5m
+    /// increments etc.
     #[cfg(feature = "translation")]
     pub translation_grid_snap: f32,
+    /// The sensitivity of the mouse movement when translating, 0.5 will require the mouse to move
+    /// twice as far (not accounting for the perspective)
     #[cfg(feature = "translation")]
     pub translation_sensitivity: f32,
+    /// To what value the rotation will snap to under grid snap, 1.0 will force object to snap to
+    /// the nearest whole degree, 0.5 in 0.5 degree increments etc.
     #[cfg(feature = "rotation")]
     pub rotation_grid_snap: f32,
+    /// The sensitivity of the mouse movement when rotating, 0.5 will require the mouse to move
+    /// twice as far (not accounting for the perspective)
     #[cfg(feature = "rotation")]
     pub rotation_sensitivity: f32,
-
+    /// To what value the scale will snap to under grid snap, 1.0 will force object to snap to
+    /// the nearest multiple of the current scale, 0.5 in half multiple increments etc.
     #[cfg(feature = "scale")]
     pub scale_grid_snap: f32,
+    /// The sensitivity of the mouse movement when scaling, 0.5 will require the mouse to move
+    /// twice as far (not accounting for the perspective)
     #[cfg(feature = "scale")]
     pub scale_sensitivity: f32,
-    
+    /// To what value the trackball rotation will snap to under grid snap, 1.0 will force object
+    /// to snap to the nearest whole degree, 0.5 in 0.5 degree increments etc.
     #[cfg(feature = "trackball")]
     pub trackball_grid_snap: f32,
+    /// The sensitivity of the mouse movement when under trackball rotation, 0.5 will require the
+    /// mouse to move twice as far (not accounting for the perspective)
     #[cfg(feature = "trackball")]
     pub trackball_sensitivity: f32,
-    
+    /// the multiplier applied to the current operation sensitivity when the precision key is held.
+    /// lower is more precise & bigger mouse movements needed.
     pub precision_multiplier: f32,
-
+    /// The color of the outline around the selected object and ui dot.
     #[cfg(feature = "gizmos")]
     pub selected_color: Color,
+    /// The size of the ui dot that appears on the selected object.
     #[cfg(feature = "gizmos")]
     pub selected_dot_size: f32,
-
-    #[cfg(feature = "axis")]
+    /// The color of the x axis gizmo
+    #[cfg(all(feature = "axis", feature = "gizmos"))]
     pub x_axis_color: Color,
-    #[cfg(feature = "axis")]
+    /// The color of the y axis gizmo
+    #[cfg(all(feature = "axis", feature = "gizmos"))]
     pub y_axis_color: Color,
-    #[cfg(feature = "axis")]
+    /// The color of the z axis gizmo
+    #[cfg(all(feature = "axis", feature = "gizmos"))]
     pub z_axis_color: Color,
 
 }
@@ -214,10 +255,8 @@ impl Default for BlenderTransformSettings {
 }
 
 
-
-// each enum could be turned into a feature, but i won't, instead i'll
-// just send a warning if the feature is disabled, in which case it will
-// switch but nothing will happen.
+/// The current active operation, fine to read, but shouldn't be set, instead use `TransformIntent`,
+/// which handles the numeric input and action history. Otherwise self-explanatory.
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States)]
 pub enum BlenderTransformGizmoState{
@@ -229,7 +268,8 @@ pub enum BlenderTransformGizmoState{
     Trackball,
 }
 
-
+/// A request to start, confirm or end the current operation, used by input, and should be used if
+/// you aim to replace input.
 #[derive(Clone, Copy, Message)]
 pub enum TransformIntent{
     Start(BlenderTransformGizmoState),
@@ -297,7 +337,11 @@ fn read_transform_intent(
     }
 }
 
-
+/// The plugin which spawns the pill shaped info box at the top of the screen. if you want to swap
+/// out one of the functions, i would suggest not using this, or atleast just copying it.
+///
+/// If you don't like the ui itself but want the text, just put the `InfoText` tag component onto
+/// your own text box and add the monster `update_info_text` function to update.
 pub struct BTGInfoWindowPlugin;
 
 impl Plugin for BTGInfoWindowPlugin {
@@ -307,6 +351,7 @@ impl Plugin for BTGInfoWindowPlugin {
     }
 }
 
+/// The tag component for the text
 #[derive(Component, Clone, Copy, Default)]
 pub struct InfoText;
 
@@ -327,6 +372,9 @@ fn ui() -> impl Scene {
     }
 }
 
+
+/// The bsn to spawn the pill, probably better to just make your own and put the `InfoText` tag
+/// component on the text.
 pub fn info_pill() -> impl Scene {
     bsn! {
         Node{
@@ -351,6 +399,10 @@ pub fn info_pill() -> impl Scene {
 }
 
 //not sure if im proud of this monster but it does the job.
+/// The function which keeps the ui at the top of the screen updated. if you want the text
+/// but don't like the default ui, then you will have to add this function to update after the
+/// `OperationTransformOps` system set, and add the tag component `InfoText` to an entity with a
+/// text component.
 pub fn update_info_text(
     mut text: Single<&mut Text, With<InfoText>>,
     main_state: Res<State<BlenderTransformGizmoState>>,

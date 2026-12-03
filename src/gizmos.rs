@@ -4,7 +4,7 @@ use bevy::transform::{TransformSystems, helper::TransformHelper};
 use bevy_mod_outline::{OutlinePlugin, OutlineVolume};
 
 use crate::{BlenderTransformSettings, EditorCamera, SelectedEntity};
-#[cfg(feature = "axis")]
+#[cfg(all(feature = "axis", feature = "orientation"))]
 use crate::orientation::OrientationState;
 #[cfg(feature = "axis")]
 use crate::axis::AxisState;
@@ -63,6 +63,7 @@ fn draw_gizmo_axes(
     mut gizmos: Gizmos<AxesGizmos>,
     #[cfg(feature = "orientation")]
     orientation_state: Res<State<OrientationState>>,
+    #[cfg(feature = "orientation")]
     cam: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
     settings: Res<BlenderTransformSettings>,
 ){
