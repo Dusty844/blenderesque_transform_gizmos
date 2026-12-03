@@ -3,6 +3,16 @@ name = "blenderesque_transform_gizmos"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
+authors = ["Dusty844 <Dustyquark@gmail.com>"]
+description = "Blender-like transform gizmos for the bevy game engine"
+repository = "https://github.com/Dusty844/blenderesque_transform_gizmos"
+readme = "README.md"
+keywords = ["bevy", 'gizmo', "editor", "transform"]
+categories = ["game-development"]
+rust-version = "1.85"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 bevy = { version = "0.20.1", features = [] }
