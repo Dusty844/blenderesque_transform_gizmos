@@ -15,7 +15,7 @@ use bevy_mod_outline::OutlineVolume;
 
 #[cfg(any(feature = "axis", feature = "gizmos"))]
 use crate::BlenderTransformSettings;
-use crate::{OperationTransformOps, TransformIntent, read_transform_intent};
+use crate::{OperationTransformOps, TransformIntent};
 use crate::{BlenderTransformGizmoState, SelectedEntity};
 
 #[derive(Resource, Clone, Reflect, Default)]
