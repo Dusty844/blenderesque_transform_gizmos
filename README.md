@@ -3,9 +3,7 @@ Modal transform gizmos for bevy, which are made to fairly match blender, includi
 rotation & scale, including axis locking, snapping, numeric entry and undo or redo. Almost
 everything is also behind a cargo feature.
 
-
-<https://github.com/user-attachments/assets/ef48fa82-ac04-47f1-86bd-ed7e0467cc65>
-
+https://github.com/user-attachments/assets/ab22b57e-f1bb-411a-99c8-b37a68112886
 
 ## Features
 
