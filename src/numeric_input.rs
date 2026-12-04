@@ -1,5 +1,5 @@
 use bevy::{input::{ButtonState, keyboard::{Key, KeyboardInput}}, prelude::*};
-use crate::{BlenderTransformGizmoState, axis::AxisState};
+use crate::{TransformState, axis::AxisState};
 use mexe::eval;
 
 pub struct BTGNumericInputPlugin;
@@ -30,7 +30,7 @@ fn numeric_input(
     mut input: MessageReader<KeyboardInput>,
     mut buf: ResMut<NumericInput>,
     axis_state: Res<State<AxisState>>,
-    main_state: Res<State<BlenderTransformGizmoState>>
+    main_state: Res<State<TransformState>>
 ) {
     
     for ev in input.read() {
@@ -40,10 +40,9 @@ fn numeric_input(
         match ev.logical_key {
             Key::Backspace => {
                 buf.input.pop();
-                if is_complete(&buf.input) {
-                    if let Ok(value) = eval(normalize(&buf.input)) {
-                        buf.delta = Some(value.val_num_f32());
-                    }                            
+                if let Ok(value) = eval(normalize(&buf.input))
+                    && is_complete(&buf.input)  {
+                    buf.delta = Some(value.val_num_f32());                           
                 }
                 if buf.input.is_empty(){
                     buf.active = false;
@@ -54,20 +53,18 @@ fn numeric_input(
                 if let Some(text) = &ev.text {
                     let axis = *axis_state.get();
                     let allowed = axis == AxisState::X || axis == AxisState::Y || axis == AxisState::Z;
-                    let scale = *main_state.get() == BlenderTransformGizmoState::Scale &&
+                    let scale = *main_state.get() == TransformState::Scale &&
                         axis == AxisState::Camera;
                     
-                    if text.contains(|c| is_allowed(c)) && (allowed || scale)
+                    if text.contains(is_allowed) && (allowed || scale)
                     {
                         buf.active = true;
                         if buf.input.is_empty() {
                             buf.delta = None;
                         }
                         buf.input.extend(text.chars().filter(|c| is_allowed(*c)));
-                        if is_complete(&buf.input) {
-                            if let Ok(value) = eval(normalize(&buf.input)) {
-                                buf.delta = Some(value.val_num_f32());
-                            }                            
+                        if is_complete(&buf.input) && let Ok(value) = eval(normalize(&buf.input)) {
+                            buf.delta = Some(value.val_num_f32());                         
                         }
                     } 
 

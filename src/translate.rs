@@ -7,13 +7,13 @@ use bevy::state::state::State;
 #[cfg(feature = "numeric_input")]
 use crate::numeric_input::NumericInput;
 #[cfg(feature = "orientation")]
-use crate::orientation::{OrientationState, parent_p_r};
+use crate::orientation::{OrientationState, orientation_basis};
 
 #[cfg(feature = "axis")]
 use crate::axis::AxisState;
 
 
-use crate::{BlenderTransformGizmoState, BlenderTransformSettings, OperationTransformOps, SelectedEntity, helper::{reset_selected, reset_transform}, read_transform_intent};
+use crate::{TransformState, BlenderTransformSettings, TransformOperation, SelectedEntity, helper::{reset_selected, reset_transform}, read_transform_intent};
 #[cfg(feature = "axis")]
 use crate::helper::find_best_dir;
 
@@ -22,15 +22,15 @@ pub(crate) struct BTGTranslationPlugin;
 
 impl Plugin for BTGTranslationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(BlenderTransformGizmoState::Translate), reset_selected);
+        app.add_systems(OnEnter(TransformState::Translate), reset_selected);
 
-        app.add_systems(OnExit(BlenderTransformGizmoState::Translate), reset_transform);
+        app.add_systems(OnExit(TransformState::Translate), reset_transform);
 
         app.add_systems(Update,
             translation.run_if(
-            in_state(BlenderTransformGizmoState::Translate))
+            in_state(TransformState::Translate))
         .before(read_transform_intent)
-        .in_set(OperationTransformOps));
+        .in_set(TransformOperation));
     }
 }
 
@@ -81,9 +81,14 @@ fn translation(
     let cam_normal = camera_gt.forward();
 
     #[cfg(not(feature = "orientation"))]
-    let orient_rot = parent_gt.rotation();
+    let orient_rot = selected_entity.start_transform.rotation;
     #[cfg(feature = "orientation")]
-    let orient_rot = parent_p_r(orientation_state.get(), parent_gt.rotation(), camera_gt.rotation());
+    let orient_rot = orientation_basis(
+        *orientation_state.get(),
+        selected_entity.start_transform.rotation,
+        parent_gt.rotation(),
+        camera_gt.rotation(),
+    ); 
 
     #[cfg(not(feature = "axis"))]
     let normal = cam_normal;

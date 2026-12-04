@@ -1,16 +1,27 @@
 use bevy::prelude::*;
 
-use crate::{BlenderTransformGizmoState, BlenderTransformSettings, helper::reset_transform, read_transform_intent};
+use crate::{TransformState, BlenderTransformSettings, helper::reset_transform, read_transform_intent};
 
+/// The current orientation state, which is the same in blender, this mainly has an effect on the
+/// axis state if that is included, but it also has an effect on the grid snap. If Orientation is disabled, the transformations operate as if under the `Local` mode
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States)]
 pub enum OrientationState{
     #[default]
-    Global,
+    /// The object's own axes, makes the translations relative to it's own global rotation.
     Local,
+    /// The world axes, makes the translations relative to the global axes, can cause shear while
+    /// scaling an object non-uniformly
+    Global,
+    /// The axes of the camera are used, so X points to the right of the viewport, Y points up the
+    /// viewport and Z points into the screen.
     View,
+    /// The axes of the object of the parent, this behaves the same as local if there is no a
+    /// parent, or it's transform is IDENTITY.
+    Parent,
 }
 
+/// The Intent for OrientationState, `switch` is the state that you you wish to put the object into.
 #[derive(Clone, Copy, Message)]
 pub struct OrientationIntent{
     pub switch: OrientationState,
@@ -42,7 +53,7 @@ impl Plugin for BTGOrientationPlugin {
         app.add_systems(OnExit(OrientationState::View), reset_transform);
 
         app.add_systems(Update, reset_orientation.run_if(
-            state_changed::<BlenderTransformGizmoState>));
+            state_changed::<TransformState>));
 
         app.add_systems(PostUpdate, read_orientation_intent.before(read_transform_intent));
 
@@ -67,27 +78,22 @@ fn reset_orientation(
     next_orientation_state.set(settings.default_orientation);
 }
 
-#[cfg(feature = "scale")]
-pub(crate) fn scale_p_r(orientation_state: OrientationState, current: Quat, cam: Quat) -> Quat {
-    match orientation_state {
-        OrientationState::Local => current,
-        OrientationState::Global => Quat::IDENTITY,
-        OrientationState::View => cam,
-    }
-}
-
 #[cfg(any(
-    all(feature = "orientation", feature = "translation"),
-    all(feature = "axis", feature = "rotation")
+    feature = "translation",
+    feature = "scale",
+    all(feature = "axis", feature = "rotation"),
+    all(feature = "axis", feature = "gizmos")
 ))]
-pub(crate) fn parent_p_r(
-    orientation: &OrientationState,
+pub(crate) fn orientation_basis(
+    orientation: OrientationState,
+    local: Quat,
     parent: Quat,
     cam: Quat,
 ) -> Quat {
     match orientation {
-        OrientationState::Local => parent,
         OrientationState::Global => Quat::IDENTITY,
+        OrientationState::Local => local,
+        OrientationState::Parent => parent,
         OrientationState::View => cam,
     }
 }

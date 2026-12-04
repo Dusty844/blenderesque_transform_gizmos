@@ -4,26 +4,36 @@
 use bevy::prelude::*;
 
 #[cfg(feature = "action_history")]
-use crate::action_history::{BTGActionHistoryPlugin, Action};
+use crate::action_history::BTGActionHistoryPlugin;
+#[cfg(feature = "action_history")]
+#[cfg_attr(docsrs, doc(cfg(feature = "action_history")))]
+pub use crate::action_history::{ActionHistory, ReversionIntent};
+#[cfg(feature = "action_history")]
+use crate::action_history::Action;
 #[cfg(feature = "axis")]
 use crate::axis::BTGAxisPlugin;
+#[cfg(feature = "axis")]
 #[cfg_attr(docsrs, doc(cfg(feature = "axis")))]
-#[cfg(all(feature = "axis",
-    any(feature = "translation", feature = "rotation", feature = "scale")
-))]
-use crate::axis::AxisState;
+pub use crate::axis::{AxisIntent, AxisState};
 #[cfg(feature = "gizmos")]
 use crate::gizmos::{BTGGizmoPlugin};
 #[cfg(feature = "input")]
 use crate::input::{BTGInputPlugin};
-#[cfg_attr(docsrs, doc(cfg(feature = "numeric_input")))]
+#[cfg(feature = "input")]
+#[cfg_attr(docsrs, doc(cfg(feature = "input")))]
+pub use crate::input::BlenderTransformKeybinds;
 #[cfg(feature = "numeric_input")]
-use crate::numeric_input::{BTGNumericInputPlugin, NumericInput};
-#[cfg_attr(docsrs, doc(cfg(feature = "orientation")))]
+use crate::numeric_input::BTGNumericInputPlugin;
+#[cfg(feature = "numeric_input")]
+#[cfg_attr(docsrs, doc(cfg(feature = "numeric_input")))]
+pub use crate::numeric_input::NumericInput;
+#[cfg(all(feature = "orientation", feature = "translation"))]
+use crate::orientation::orientation_basis;
 #[cfg(feature = "orientation")]
-use crate::orientation::{BTGOrientationPlugin, OrientationState};
-#[cfg(all(feature = "translation", feature = "orientation"))]
-use crate::orientation::parent_p_r;
+use crate::orientation::BTGOrientationPlugin;
+#[cfg(feature = "orientation")]
+#[cfg_attr(docsrs, doc(cfg(feature = "orientation")))]
+pub use crate::orientation::{OrientationIntent, OrientationState};
 #[cfg(feature = "rotation")]
 use crate::{rotate::BTGRotationPlugin, helper::rotation_snap};
 #[cfg(feature = "scale")]
@@ -57,7 +67,7 @@ pub mod input;
 /// The system set in which all the operations live, any input you wish to do should be run before
 /// this. and information gathering like the ui text function after.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct OperationTransformOps;
+pub struct TransformOperation;
 
 
 pub(crate) mod helper;
@@ -101,7 +111,7 @@ impl Plugin for BlenderTransformGizmoPlugin {
         app.insert_resource(SelectedEntity::default());
         app.insert_resource(BlenderTransformSettings::default());
 
-        app.init_state::<BlenderTransformGizmoState>();
+        app.init_state::<TransformState>();
         app.add_message::<TransformIntent>();
         app.add_systems(PostUpdate, read_transform_intent);
 
@@ -244,11 +254,11 @@ impl Default for BlenderTransformSettings {
             selected_color: Color::srgb(0.9, 0.8, 0.05),
             #[cfg(feature = "gizmos")]
             selected_dot_size: 3.0,
-            #[cfg(feature = "axis")]
+            #[cfg(all(feature = "axis", feature = "gizmos"))]
             x_axis_color: Color::oklcha(0.5232, 0.1404, 13.84, 1.0),
-            #[cfg(feature = "axis")]
+            #[cfg(all(feature = "axis", feature = "gizmos"))]
             y_axis_color: Color::oklcha(0.5050, 0.1315, 145.0, 1.0),
-            #[cfg(feature = "axis")]
+            #[cfg(all(feature = "axis", feature = "gizmos"))]
             z_axis_color: Color::oklcha(0.4847, 0.1249, 253.08, 1.0),
         }
     }
@@ -259,7 +269,7 @@ impl Default for BlenderTransformSettings {
 /// which handles the numeric input and action history. Otherwise self-explanatory.
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States)]
-pub enum BlenderTransformGizmoState{
+pub enum TransformState{
     #[default]
     None,  
     Translate,
@@ -272,14 +282,14 @@ pub enum BlenderTransformGizmoState{
 /// you aim to replace input.
 #[derive(Clone, Copy, Message)]
 pub enum TransformIntent{
-    Start(BlenderTransformGizmoState),
+    Start(TransformState),
     Confirm,
     Exit
 }
 
 fn read_transform_intent(
     mut intent_m: PopulatedMessageReader<TransformIntent>,
-    mut next_main_state: ResMut<NextState<BlenderTransformGizmoState>>,
+    mut next_main_state: ResMut<NextState<TransformState>>,
     t_q: TransformHelper,
     #[cfg(feature = "action_history")]
     mut actions: MessageWriter<Action>,
@@ -289,13 +299,16 @@ fn read_transform_intent(
 
 ){
     for intent in intent_m.read() {
-        if selected_entity.entity != Entity::PLACEHOLDER {
-            let target = selected_entity.entity;
-            match *intent {
-                TransformIntent::Start(main_state) => {
+        
+        let target = selected_entity.entity;
+        match *intent {
+            TransformIntent::Start(main_state) => {
+                if selected_entity.entity != Entity::PLACEHOLDER {
                     next_main_state.set(main_state);
-                },
-                TransformIntent::Confirm => {
+                }
+            },
+            TransformIntent::Confirm => {
+                if selected_entity.entity != Entity::PLACEHOLDER {
                     if let Ok(t) = t_q.compute_global_transform(target) {
                         let end = t.compute_transform();
                         #[cfg(feature = "action_history")]
@@ -317,24 +330,25 @@ fn read_transform_intent(
                         number_buf.active = false;
                         number_buf.input.clear();   
                     }
-                    next_main_state.set(BlenderTransformGizmoState::None);
-                },
-                TransformIntent::Exit => {
-                    #[cfg(feature = "numeric_input")]
-                    if number_buf.active
-                    {
-                        number_buf.active = false;
-                        number_buf.input.clear();   
-                    }else {
-                        next_main_state.set(BlenderTransformGizmoState::None);
-                    }
-
-                    #[cfg(not(feature = "numeric_input"))]
-                    next_main_state.set(BlenderTransformGizmoState::None);
+                    next_main_state.set(TransformState::None);
                 }
+            },
+            TransformIntent::Exit => {
+                #[cfg(feature = "numeric_input")]
+                if number_buf.active
+                {
+                    number_buf.active = false;
+                    number_buf.input.clear();   
+                }else {
+                    next_main_state.set(TransformState::None);
+                }
+
+                #[cfg(not(feature = "numeric_input"))]
+                next_main_state.set(TransformState::None);
             }
         }
     }
+    
 }
 
 /// The plugin which spawns the pill shaped info box at the top of the screen. if you want to swap
@@ -347,7 +361,7 @@ pub struct BTGInfoWindowPlugin;
 impl Plugin for BTGInfoWindowPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, ui.spawn());
-        app.add_systems(Update, update_info_text.after(OperationTransformOps));
+        app.add_systems(Update, update_info_text.after(TransformOperation));
     }
 }
 
@@ -401,11 +415,11 @@ pub fn info_pill() -> impl Scene {
 //not sure if im proud of this monster but it does the job.
 /// The function which keeps the ui at the top of the screen updated. if you want the text
 /// but don't like the default ui, then you will have to add this function to update after the
-/// `OperationTransformOps` system set, and add the tag component `InfoText` to an entity with a
+/// `TransformOperation` system set, and add the tag component `InfoText` to an entity with a
 /// text component.
 pub fn update_info_text(
     mut text: Single<&mut Text, With<InfoText>>,
-    main_state: Res<State<BlenderTransformGizmoState>>,
+    main_state: Res<State<TransformState>>,
     #[cfg(all(feature = "axis",
         any(feature = "translation", feature = "rotation", feature = "scale")
     ))]
@@ -419,7 +433,7 @@ pub fn update_info_text(
     selected: Res<SelectedEntity>,
     #[cfg(all(feature = "translation", feature = "orientation"))]
     camera_s: Single<&GlobalTransform, With<EditorCamera>>,
-    #[cfg(feature = "translation")]
+    #[cfg(all(feature = "translation", feature = "orientation"))]
     parent_q: Query<&ChildOf>,
     #[cfg(any(feature = "translation", feature = "scale"))]
     t: TransformHelper,
@@ -430,7 +444,7 @@ pub fn update_info_text(
     if selected.entity == Entity::PLACEHOLDER {
         return;
     }
-    #[cfg(feature = "translation")]
+    #[cfg(all(feature = "translation", feature = "orientation"))]
     let parent_rot = match parent_q.get(selected.entity) {
         Ok(parent) => t.compute_global_transform(parent.0)
             .map(|g| g.rotation())
@@ -439,7 +453,13 @@ pub fn update_info_text(
     };
 
     #[cfg(all(feature = "orientation", feature = "translation"))]
-    let p_r = parent_p_r(&orientation_state.get(), parent_rot, camera_s.rotation());
+    let p_r = orientation_basis(
+        *orientation_state.get(),
+        selected.start_transform.rotation,
+        parent_rot,
+        camera_s.rotation(),
+    );
+        
     #[cfg(all(feature = "orientation",
         any(feature = "translation", feature = "rotation", feature = "scale")
     ))]
@@ -447,6 +467,7 @@ pub fn update_info_text(
             OrientationState::Global => "global",
             OrientationState::Local => "local",
             OrientationState::View => "view",
+            OrientationState::Parent => "parent",
         };
     
     #[cfg(all(
@@ -487,9 +508,9 @@ pub fn update_info_text(
 
     match *main_state.get() {
         #[cfg(feature = "translation")]
-        BlenderTransformGizmoState::Translate => {
+        TransformState::Translate => {
             #[cfg(not(feature = "orientation"))]
-            let p_r = parent_rot;
+            let p_r = selected.start_transform.rotation;
             let Ok(current) = t.compute_global_transform(selected.entity) else { return; };
             let delta = p_r.inverse() * (current.translation() - selected.start_transform.translation);
             match single_axis {
@@ -506,7 +527,7 @@ pub fn update_info_text(
             }
         }
         #[cfg(feature = "rotation")]
-        BlenderTransformGizmoState::Rotate => {
+        TransformState::Rotate => {
 
             let mut angle = selected.accum_delta.x;
             let step = settings.rotation_grid_snap.to_radians();
@@ -526,7 +547,7 @@ pub fn update_info_text(
             }
         }
         #[cfg(feature = "scale")]
-        BlenderTransformGizmoState::Scale => {
+        TransformState::Scale => {
             let Ok(current) = t.compute_global_transform(selected.entity) else { return; };
             let ratio = current.scale() / selected.start_transform.scale.max(Vec3::splat(1e-6));
             match single_axis {
@@ -544,7 +565,7 @@ pub fn update_info_text(
             }
         }
         #[cfg(feature = "trackball")]
-        BlenderTransformGizmoState::Trackball => {
+        TransformState::Trackball => {
             // mirrors trackball.rs: the snapped copy is what gets applied,
             // accum_delta itself stays unquantised
             let mut angle = selected.accum_delta;

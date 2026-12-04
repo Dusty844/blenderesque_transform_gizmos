@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 
-use crate::{BlenderTransformGizmoState, helper::reset_transform, read_transform_intent};
+use crate::{TransformState, helper::reset_transform, read_transform_intent};
 
-
+/// The current axis state, works the same way as the main state.
+/// The Camera branch is also equivalent to "no axis".
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, States)]
 pub enum AxisState{
@@ -16,6 +17,8 @@ pub enum AxisState{
     PlaneXY,
 }
 
+
+/// The Intent for the AxisState, feed in the AxisState branch that you desire to switch to.
 #[derive(Clone, Copy, Message)]
 pub struct AxisIntent{
     pub switch: AxisState,
@@ -37,7 +40,7 @@ impl Plugin for BTGAxisPlugin{
         app.init_state::<AxisState>();
 
         app.add_systems(Update, reset_axis.run_if(
-            state_changed::<BlenderTransformGizmoState>));
+            state_changed::<TransformState>));
 
         app.add_message::<AxisIntent>();
 

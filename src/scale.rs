@@ -3,25 +3,25 @@ use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 #[cfg(feature = "numeric_input")]
 use crate::numeric_input::NumericInput;
 #[cfg(feature = "orientation")]
-use crate::orientation::{OrientationState, scale_p_r};
+use crate::orientation::{OrientationState, orientation_basis};
 #[cfg(feature = "axis")]
 use crate::axis::AxisState;
 
-use crate::{BlenderTransformGizmoState, BlenderTransformSettings, EditorCamera, OperationTransformOps, SelectedEntity, helper::{reset_selected, reset_transform}, read_transform_intent};
+use crate::{TransformState, BlenderTransformSettings, EditorCamera, TransformOperation, SelectedEntity, helper::{reset_selected, reset_transform}, read_transform_intent};
 
 pub(crate) struct BTGScalePlugin;
 
 impl Plugin for BTGScalePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(BlenderTransformGizmoState::Scale), reset_selected);
+        app.add_systems(OnEnter(TransformState::Scale), reset_selected);
 
-        app.add_systems(OnExit(BlenderTransformGizmoState::Scale), reset_transform);
+        app.add_systems(OnExit(TransformState::Scale), reset_transform);
 
         app.add_systems(Update,
             scaling.run_if(
-                in_state(BlenderTransformGizmoState::Scale))
+                in_state(TransformState::Scale))
             .before(read_transform_intent)
-            .in_set(OperationTransformOps));
+            .in_set(TransformOperation));
     }
 }
 
@@ -124,9 +124,9 @@ fn scaling(
         
     
     #[cfg(not(feature = "orientation"))]
-    let p_r = current_transform.rotation;
+    let orient_rot = current_transform.rotation;
     #[cfg(feature = "orientation")]
-    let p_r = scale_p_r(*orientation_state.get(), current_transform.rotation, camera_gt.rotation());
+    let orient_rot = orientation_basis(*orientation_state.get(), current_transform.rotation, parent_gt.rotation(), camera_gt.rotation());
     
     #[cfg(not(feature = "axis"))]
     let mut k = Vec3::splat(factor);
@@ -154,7 +154,7 @@ fn scaling(
     }
 
     // World-space 
-    let f = Mat3::from_quat(p_r);
+    let f = Mat3::from_quat(orient_rot);
     let g = f * Mat3::from_diagonal(k) * f.transpose();
 
     // Object's current linear part

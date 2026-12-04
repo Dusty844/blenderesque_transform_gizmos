@@ -17,19 +17,19 @@
 //!
 //! | Struct / Message | application by you | application by the crate |
 //! |---|---|---|
-//! | [`TransformIntent::Start(state)`] | use to set a new state from idle or to change states, but not to cancel altogether | captures the entity's transform and current cursor postion and saves it, resets accum_delta to `Vec2::ONE` for scale and `Vec2::ZERO` otherwise |
+//! | [`TransformIntent::Start`] | use to set a new state from idle or to change states, but not to cancel altogether | captures the entity's transform and current cursor postion and saves it, resets accum_delta to `Vec2::ONE` for scale and `Vec2::ZERO` otherwise |
 //! | [`TransformIntent::Confirm`] | used to confirm and save an operation  | captures the entity's transform and uses it to create an action to be used by the history plugin/feature. copies said result to `start_transform`, which it then promptly gets reset to.  |
-//! | [`TransformIntent::Exit`] | used to cancel an operation  | resets the entities transform (as done in confirm) but without saving anything. [`TransformIntent::Start(state)`] can be used instead, but this is more correct. |
+//! | [`TransformIntent::Exit`] | used to cancel an operation  | resets the entities transform (as done in confirm) but without saving anything. [`TransformIntent::Start`] can be used instead, but this is more correct. |
 //! | [`AxisIntent`] | used to change the current axis state, including none, `X/Y/Z` and the respective plane versions | sets the [`AxisState`], which is then used by the operations other than trackball. |
 //! | [`OrientationIntent`] | used to change the orientation state, includes `Local` `Global` & `View` | sets the [`OrientationState`], which is then used in the operations (other than trackball). |
 //! | [`ReversionIntent`] | used to trigger an undo or redo, depending on the enum branch (self explanatory) | Triggers an undo or redo, if an entity is selected via [`SelectedEntity`], then the local history of that specific entity will be undone/redone. If an entity is not selected (`entity == Entity::PLACEHOLDER`), then the most recent action/least recent undo will be undone/redone. |
 //! | [`SelectedEntity`] | used to set the current entity, as well as set the current status of grid snap and precision modes | Handles the current Action before being commited. also is the source of truth internally to whether grid snap or precision are enabled. |
-//! | [`OperationTransformOps`] | put input before this system set in update (any ui updates after) | The system set where the operations take place, i.e translation, rotation, scale and trackball rotation. |
+//! | [`TransformOperation`] | put input before this system set in update (any ui updates after) | The system set where the operations take place, i.e translation, rotation, scale and trackball rotation. |
 //!
 //! Intents may be written any time before PostUpdate, particularly `read_transform_intent`.
 //!
 //! Anything that writes snap or precision ([`SelectedEntity`]) needs to be before the
-//! [`OperationTransformOps`] system set. so that there is no frame gap between input and action.
+//! [`TransformOperation`] system set. so that there is no frame gap between input and action.
 //!
 //! # Simple Example
 //!
@@ -39,10 +39,10 @@
 //!
 //! fn my_transform_keys(
 //!     keys: Res<ButtonInput<KeyCode>>,
-//!     state: Res<State<BlenderTransformGizmoState>>,
+//!     state: Res<State<TransformState>>,
 //!     mut intent: MessageWriter<TransformIntent>,
 //! ) {
-//!     use BlenderTransformGizmoState as S;
+//!     use TransformState as S;
 //!
 //!     if keys.just_pressed(KeyCode::KeyW) && *state.get() != S::Translate {
 //!         intent.write(TransformIntent::Start(S::Translate));
@@ -75,7 +75,7 @@
 //! `Entity::PLACEHOLDER` if you want no entity selected.
 //!
 //! Clearing selection during an operation is untested behaviour and probably breaks things. if you
-//! need to unselect, check if an operation is current using the [`BlenderTransformGizmoState`], and
+//! need to unselect, check if an operation is current using the [`TransformState`], and
 //! cancel or confirm the current operation using the intent.
 //!
 //! Safeguards to stop this behaviour may be implemented later down the line.
@@ -103,8 +103,8 @@ use bevy_mod_outline::OutlineVolume;
     all(feature = "axis", feature = "orientation")
 ))]
 use crate::BlenderTransformSettings;
-use crate::{OperationTransformOps, TransformIntent};
-use crate::{BlenderTransformGizmoState, SelectedEntity};
+use crate::{TransformOperation, TransformIntent};
+use crate::{TransformState, SelectedEntity};
 
 #[derive(Resource, Clone, Reflect, Default)]
 pub(crate) struct ClickList(
@@ -115,11 +115,11 @@ pub(crate) struct ClickList(
 fn selectable(
     click: On<PointerRelease>,
     mut clicklist: ResMut<ClickList>,
-    main_state: Res<State<BlenderTransformGizmoState>>,
+    main_state: Res<State<TransformState>>,
 )
 {
     if click.button == PointerButton::Primary
-        && *main_state.get() == BlenderTransformGizmoState::None
+        && *main_state.get() == TransformState::None
     {
         clicklist.0.push(click.entity);
     }  
@@ -136,16 +136,16 @@ impl Plugin for BTGInputPlugin {
         app.insert_resource(BlenderTransformKeybinds::default());
 
         app.add_systems(Last, handle_clicklist.run_if(
-            in_state(BlenderTransformGizmoState::None)).before(switch_main_state)
+            in_state(TransformState::None)).before(switch_main_state)
         );
 
-        app.add_systems(Update, switch_main_state.before(OperationTransformOps));
+        app.add_systems(Update, switch_main_state.before(TransformOperation));
 
         #[cfg(feature = "axis")]
         app.add_systems(Update,
             switch_axis_state.run_if(
-                in_state(BlenderTransformGizmoState::None)
-                    .nor_eager(in_state(BlenderTransformGizmoState::Trackball))
+                in_state(TransformState::None)
+                    .nor_eager(in_state(TransformState::Trackball))
         ));
 
         
@@ -230,7 +230,7 @@ impl Default for BlenderTransformKeybinds{
 fn handle_clicklist(
     mut clicklist: ResMut<ClickList>,
     mut selected_entity: ResMut<SelectedEntity>,
-    mut next_transform_state: ResMut<NextState<BlenderTransformGizmoState>>,
+    mut next_transform_state: ResMut<NextState<TransformState>>,
     #[cfg(feature = "gizmos")]
     mut commands: Commands,
     #[cfg(feature = "gizmos")]
@@ -242,7 +242,7 @@ fn handle_clicklist(
 ) {
     let mut current = Entity::PLACEHOLDER;
     let mut transform = Transform::default();
-    if clicklist.0.len() != 0 {
+    if !clicklist.0.is_empty() {
         for clicked_entity in &clicklist.0 {
             if let Ok(t) = t_q.get(*clicked_entity) {
                 transform = t.compute_transform();
@@ -275,7 +275,7 @@ fn handle_clicklist(
             colour: settings.selected_color,
         });
         selected_entity.start_transform = transform;
-        next_transform_state.set(BlenderTransformGizmoState::None);
+        next_transform_state.set(TransformState::None);
         clicklist.0.clear();
         
 
@@ -285,7 +285,7 @@ fn handle_clicklist(
 }
 
 fn switch_main_state(
-    main_state: Res<State<BlenderTransformGizmoState>>,
+    main_state: Res<State<TransformState>>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse_button_input: Res<ButtonInput<MouseButton>>,
     keybinds: Res<BlenderTransformKeybinds>,
@@ -295,13 +295,13 @@ fn switch_main_state(
     mut action_m: MessageWriter<ReversionIntent>,
     mut selected: ResMut<SelectedEntity>,
 ){
-    type MainState = BlenderTransformGizmoState;
+    type MainState = TransformState;
     if keys.just_pressed(keybinds.translation_key)  && *main_state.get() != MainState::Translate {
         intent.write(TransformIntent::Start(MainState::Translate));
 
     }
     if keys.just_pressed(keybinds.rotation_key) && *main_state.get() != MainState::Trackball {
-        if *main_state.get() == BlenderTransformGizmoState::Rotate {
+        if *main_state.get() == TransformState::Rotate {
             intent.write(TransformIntent::Start(MainState::Trackball));
 
         } else {

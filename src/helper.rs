@@ -17,7 +17,7 @@ use bevy::prelude::*;
     feature = "scale",
     feature = "trackball"
 ))]
-use crate::{BlenderTransformGizmoState, SelectedEntity};
+use crate::{TransformState, SelectedEntity};
 
 
 #[cfg(all(feature = "axis", any(feature = "translation", feature = "rotation")))]
@@ -28,14 +28,14 @@ pub(crate) fn find_best_dir(
     let mut current = possible_normals[0];
     let mut dot = camera.dot(possible_normals[0].as_vec3());
 
-    for i in 1..possible_normals.len() {
-        let new_dot = camera.dot(possible_normals[i].as_vec3());
+    for i in possible_normals.iter().skip(1) {
+        let new_dot = camera.dot(i.as_vec3());
         if new_dot > dot {
-            current = possible_normals[i];
+            current = *i;
             dot = new_dot;
         }
     }
-    return current;
+    current
 }
 
 #[cfg(any(
@@ -86,7 +86,7 @@ pub(crate) fn set_global_transform(
 pub(crate) fn reset_selected(
     mut selected_entity: ResMut<SelectedEntity>,
     t_q: TransformHelper,
-    transform_state: Res<State<BlenderTransformGizmoState>>,
+    transform_state: Res<State<TransformState>>,
     window: Single<&Window>,
     
 ) {
@@ -94,7 +94,7 @@ pub(crate) fn reset_selected(
     if let Ok(t) = t_q.compute_global_transform(selected_entity.entity) {
         selected_entity.start_transform = t.compute_transform();
         selected_entity.accum_delta = match transform_state.get(){
-            BlenderTransformGizmoState::Scale => Vec2::ONE, //so we don't multiply by 0 to start with..
+            TransformState::Scale => Vec2::ONE, //so we don't multiply by 0 to start with..
             _ => Vec2::ZERO,
         };
 
@@ -122,7 +122,7 @@ pub(crate) fn reset_transform(
        TransformHelper,
     )>,
     parent_q: Query<&ChildOf>,
-    transform_state: Res<State<BlenderTransformGizmoState>>,
+    transform_state: Res<State<TransformState>>,
 ) {
     set_global_transform(
         selected_entity.entity,
@@ -132,7 +132,7 @@ pub(crate) fn reset_transform(
     );
     selected_entity.start_vp = Vec2::ZERO;
     selected_entity.accum_delta = match transform_state.get() {
-        BlenderTransformGizmoState::Scale => Vec2::ONE,
+        TransformState::Scale => Vec2::ONE,
         _ => Vec2::ZERO,
     };
 }

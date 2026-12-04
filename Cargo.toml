@@ -47,3 +47,6 @@ numeric_input = ["axis", "dep:mexe"]
 gizmos = ["dep:bevy_mod_outline"]
 reflect = []
 
+[lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"

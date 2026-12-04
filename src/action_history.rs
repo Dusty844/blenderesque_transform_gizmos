@@ -60,7 +60,7 @@ fn undo_redo(
 ) {
 
     if !reverse.is_empty() {
-        let history = &mut *history;
+        let history = &mut history;
 
         for rev_rq in reverse.read() {
             let Some(target) = rev_rq.entity.or_else(||
@@ -110,7 +110,7 @@ fn collect_actions(
     mut actions: MessageMutator<Action>,
 ) {
     for action in actions.read() {
-        push_item(&mut *history, *action);
+        push_item(&mut history, *action);
     }
 }
 

@@ -1,13 +1,13 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{BlenderTransformGizmoState, BlenderTransformSettings, EditorCamera, OperationTransformOps, SelectedEntity, helper::{reset_selected, reset_transform, rotation_snap}, read_transform_intent};
+use crate::{TransformState, BlenderTransformSettings, EditorCamera, TransformOperation, SelectedEntity, helper::{reset_selected, reset_transform, rotation_snap}, read_transform_intent};
 #[cfg(feature = "axis")]
 use crate::helper::find_best_dir;
 
 #[cfg(feature = "numeric_input")]
 use crate::numeric_input::NumericInput;
 #[cfg(all(feature = "axis", feature = "orientation"))]
-use crate::orientation::{OrientationState, parent_p_r};
+use crate::orientation::{OrientationState, orientation_basis};
 #[cfg(feature = "axis")]
 use crate::axis::AxisState;
 
@@ -16,14 +16,14 @@ pub(crate) struct BTGRotationPlugin;
 
 impl Plugin for BTGRotationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(BlenderTransformGizmoState::Rotate), reset_selected);
+        app.add_systems(OnEnter(TransformState::Rotate), reset_selected);
 
-        app.add_systems(OnExit(BlenderTransformGizmoState::Rotate), reset_transform);
+        app.add_systems(OnExit(TransformState::Rotate), reset_transform);
 
         app.add_systems(Update,
-            rotation.run_if(in_state(BlenderTransformGizmoState::Rotate))
+            rotation.run_if(in_state(TransformState::Rotate))
                 .before(read_transform_intent)
-                .in_set(OperationTransformOps));
+                .in_set(TransformOperation));
 
     }
 }
@@ -80,10 +80,16 @@ fn rotation(
     selected_entity.accum_delta.x += delta;
 
     
+    // rotate.rs — the gate stays all(axis, _) because orient_rot only feeds the axis branch
     #[cfg(all(feature = "axis", not(feature = "orientation")))]
-    let orient_rot = parent_gt.rotation();
+    let orient_rot = selected_entity.start_transform.rotation;
     #[cfg(all(feature = "axis", feature = "orientation"))]
-    let orient_rot = parent_p_r(orientation_state.get(), parent_gt.rotation(), camera_gt.rotation());
+    let orient_rot = orientation_basis(
+        *orientation_state.get(),
+        current_transform.rotation,
+        parent_gt.rotation(),
+        camera_gt.rotation(),
+    );
 
 
     #[cfg(not(feature = "axis"))]

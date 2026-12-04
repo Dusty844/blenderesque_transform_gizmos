@@ -5,7 +5,7 @@ use bevy_mod_outline::{OutlinePlugin, OutlineVolume};
 
 use crate::{BlenderTransformSettings, EditorCamera, SelectedEntity};
 #[cfg(all(feature = "axis", feature = "orientation"))]
-use crate::orientation::OrientationState;
+use crate::orientation::{OrientationState, orientation_basis};
 #[cfg(feature = "axis")]
 use crate::axis::AxisState;
 
@@ -58,7 +58,9 @@ fn dot() -> impl SceneList {
 fn draw_gizmo_axes(
     state: Res<State<AxisState>>,
     selected_entity: Res<SelectedEntity>,
+    #[cfg(feature = "orientation")]
     parent_q: Query<&ChildOf>,
+    #[cfg(feature = "orientation")]
     t_q: Query<&GlobalTransform>,
     mut gizmos: Gizmos<AxesGizmos>,
     #[cfg(feature = "orientation")]
@@ -67,6 +69,7 @@ fn draw_gizmo_axes(
     cam: Single<(&Camera, &GlobalTransform), With<EditorCamera>>,
     settings: Res<BlenderTransformSettings>,
 ){
+
     if selected_entity.entity == Entity::PLACEHOLDER {
         return;
     }
@@ -76,39 +79,24 @@ fn draw_gizmo_axes(
     let y_axis_color = settings.y_axis_color;
     let z_axis_color = settings.z_axis_color;
 
-    let mut x_dir = Vec3::X;
-    let mut y_dir = Vec3::Y;
-    let mut z_dir = Vec3::Z;
+    #[cfg(feature = "orientation")]
+    let parent_rot = parent_q.get(selected_entity.entity)
+        .ok()
+        .and_then(|p| t_q.get(p.0).ok())
+        .map(|g| g.rotation())
+        .unwrap_or(Quat::IDENTITY);        
 
     #[cfg(feature = "orientation")]
-    match orientation_state.get() {
-        OrientationState::Global => {}
-        OrientationState::Local => {
-            if let Ok(parent) = parent_q.get(selected_entity.entity) {
-                if let Ok(p_t) = t_q.get(parent.0) {
-                    x_dir = p_t.rotation() * x_dir;
-                    y_dir = p_t.rotation() * y_dir;
-                    z_dir = p_t.rotation() * z_dir;
-                    
-                }
-            }
-        }
-        OrientationState::View => {
-            x_dir = cam.1.rotation() * x_dir;
-            y_dir = cam.1.rotation() * y_dir;
-            z_dir = cam.1.rotation() * z_dir;
-
-        }
-    }
+    let basis = orientation_basis(
+        *orientation_state.get(),
+        selected_entity.start_transform.rotation,
+        parent_rot,
+        cam.1.rotation(),
+    );
     #[cfg(not(feature = "orientation"))]
-    if let Ok(parent) = parent_q.get(selected_entity.entity) {
-        if let Ok(p_t) = t_q.get(parent.0) {
-            x_dir = p_t.rotation() * x_dir;
-            y_dir = p_t.rotation() * y_dir;
-            z_dir = p_t.rotation() * z_dir;
-                    
-        }
-    }
+    let basis = selected_entity.start_transform.rotation;
+
+    let (x_dir, y_dir, z_dir) = (basis * Vec3::X, basis * Vec3::Y, basis * Vec3::Z);
 
     match state.get() {
         AxisState::X => {
@@ -181,11 +169,11 @@ fn sync_selected_style(
     mut meshes: ResMut<Assets<Mesh>>,
     mut last_dot_size: Local<f32>,
 ){
-    if let Ok(mut outline) = outline_q.get_mut(selected_entity.entity) {
-        if outline.colour != settings.selected_color {
+    if let Ok(mut outline) = outline_q.get_mut(selected_entity.entity) 
+        && outline.colour != settings.selected_color {
             outline.colour = settings.selected_color;
-        }
     }
+    
 
     // the mesh has no readable radius, so the last applied size is remembered here
     let resize = *last_dot_size != settings.selected_dot_size;
@@ -193,16 +181,15 @@ fn sync_selected_style(
 
     for (mesh_h, material_h) in &dot_q {
         // get() first: get_mut() would dirty the whole material store every frame
-        if materials.get(material_h.id()).is_some_and(|m| m.color != settings.selected_color) {
-            if let Some(mut material) = materials.get_mut(material_h.id()) {
+        if materials.get(material_h.id()).is_some_and(|m| m.color != settings.selected_color)
+            && let Some(mut material) = materials.get_mut(material_h.id()) {
                 material.color = settings.selected_color;
-            }
         }
+        
 
-        if resize {
-            if let Some(mut mesh) = meshes.get_mut(mesh_h.id()) {
-                *mesh = Circle::new(settings.selected_dot_size).into();
-            }
+        if resize && let Some(mut mesh) = meshes.get_mut(mesh_h.id()) {
+            *mesh = Circle::new(settings.selected_dot_size).into();
         }
+        
     }
 }

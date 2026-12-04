@@ -1,19 +1,19 @@
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-use crate::{BlenderTransformGizmoState, BlenderTransformSettings, OperationTransformOps, SelectedEntity, helper::{reset_selected, reset_transform, trackball_snap}, read_transform_intent};
+use crate::{TransformState, BlenderTransformSettings, TransformOperation, SelectedEntity, helper::{reset_selected, reset_transform, trackball_snap}, read_transform_intent};
 
 pub(crate) struct BTGTrackballPlugin;
 
 impl Plugin for BTGTrackballPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(BlenderTransformGizmoState::Trackball), reset_selected);
+        app.add_systems(OnEnter(TransformState::Trackball), reset_selected);
 
-        app.add_systems(OnExit(BlenderTransformGizmoState::Trackball), reset_transform);
+        app.add_systems(OnExit(TransformState::Trackball), reset_transform);
 
         app.add_systems(Update,
-            trackball_rotation.run_if(in_state(BlenderTransformGizmoState::Trackball))
+            trackball_rotation.run_if(in_state(TransformState::Trackball))
                 .before(read_transform_intent)
-                .in_set(OperationTransformOps));
+                .in_set(TransformOperation));
     }
 }
 

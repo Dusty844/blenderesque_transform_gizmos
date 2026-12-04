@@ -4,32 +4,33 @@ rotation & scale, including axis locking, snapping, numeric entry and undo or re
 everything is also behind a cargo feature.
 
 
-https://github.com/user-attachments/assets/ef48fa82-ac04-47f1-86bd-ed7e0467cc65
+<https://github.com/user-attachments/assets/ef48fa82-ac04-47f1-86bd-ed7e0467cc65>
 
 
 ## Features
 
-- Modal Transform, matches blender's keybinds by default: `G` for translation, `S` for scale, `R`
-for rotation. Press `R` again for trackball rotation. `X/Y/Z` to lock the axis (not on trackball),
-and `Shift+X/Y/Z` to lock the plane (again, not on trackball).
+- Modal Transform, matches blender's keybinds by default: `G` for translation, `S` for scale,
+  `R` for rotation. Press `R` again for trackball rotation. `X/Y/Z` to lock the axis (not on
+  trackball), and `Shift+X/Y/Z` to lock the plane (again, not on trackball).
 - Gizmo lines for each axis when locked to axis or plane, outlines and ui dot of the same color on
-the selected entity.
+  the selected entity.
 - Orientation Modes: Global, Local & View. You can switch between them either with the message
-system `OrientationIntent` or by repeatedly pressing one of the axis or plane locking keys during an
-operation, which alternates between global, local and no locked axis / plane.
+  system `OrientationIntent` or by repeatedly pressing one of the axis or plane locking keys
+  during an operation, which alternates between global, local and no locked axis / plane.
 - Grid snapping: holding `Ctrl` to step the movement, customizable per operation in the settings.
 - Precision: holding `Shift` to slow down the effect of the mouse, also customizable per operation.
 - Numeric entry: using the crate `mexe`, small formulas can be entered to get a precise value, valid
-characters include digits, brackets, multiply, divide, plus & minus. (`( ) * / + -`), can only be
-used when the axis is locked, or during a uniform scale (may change in the future).
+  characters include digits, brackets, multiply, divide, plus & minus. (`( ) * / + -`), can only
+  be used when the axis is locked, or during a uniform scale (may change in the future).
 - Undo / Redo: press `Ctrl+Z` to undo or `Ctrl+Shift+Z` to redo an action. If an entity is selected,
-this will undo/redo the last action done or undone by the entity. If no entity is selected, then the
-most recent done or undone action will be the target instead.
+  this will undo/redo the last action done or undone by the entity. If no entity is selected, then
+  the most recent done or undone action will be the target instead.
 - Cargo features: A number of features to disable, if you wanted to insert your own implementation
-for example. This includes each operation, the numeric input, action history, gizmos, reflection,
-the axis and orientation system as well as the input (most importantly). If you aren't a fan of the
-way the input is handled in this crate, then you can disable the feature and use the crate messages
-to achieve what you want. note that numeric input depends on the axis feature.
+  for example. This includes each operation, the numeric input, action history, gizmos,
+  reflection, the axis and orientation system as well as the input (most importantly). If you
+  aren't a fan of the way the input is handled in this crate, then you can disable the feature
+  and use the crate messages to achieve what you want. note that numeric input depends on the
+  axis feature.
 - Currently uses Bevy 0.20.
 
 ## Usage
@@ -48,7 +49,7 @@ Then, add the `BlenderTransformGizmoPlugin` to your app, and insert the `EditorC
 onto your 3d camera, you can also optionally add the `BTGInfoWindowPlugin` to get the same ui as
 the showcase video:
 
-```rust
+```rust,no_run
 
 use bevy::prelude::*;
 use blenderesque_transform_gizmos::*;
@@ -122,9 +123,12 @@ controls used, and has the following defaults:
 | reflect | no | Reflect on settings, keybinds, history |
 
 no features will only pull in a barebones state machine, which should be driven with the
-`TransformIntent` messages, `OperationTransformOps` system set, the `SelectedEntity` Resource,
+`TransformIntent` messages, `TransformOperation` system set, the `SelectedEntity` Resource,
 which has Entity::PLACEHOLDER as none and also controls snapping and precision (use this to select
 entities without the input feature), and a barebones settings, each feature adds something to this.
+
+if you wish to implement your own input (which is recommended if you are unhappy with the default
+input), then see the `input` module for more information.
 
 ## Version Table
 
