@@ -1,4 +1,8 @@
 # blenderesque_transform_gizmos
+[![MIT/Apache 2.0](https://img.shields.io/badge/license-MIT%2FApache-blue.svg)](https://github.com/Dusty844/blenderesque_transform_gizmos#license)
+[![crates.io](https://img.shields.io/crates/v/avian3d?label=3D%20crates.io)](https://crates.io/crates/blenderesque_transform_gizmos)
+[![3D docs.rs](https://img.shields.io/docsrs/avian3d?label=3D%20docs.rs)](https://docs.rs/blenderesque_transform_gizmos)
+
 Modal transform gizmos for bevy, which are made to fairly match blender, including translation,
 rotation & scale, including axis locking, snapping, numeric entry and undo or redo. Almost
 everything is also behind a cargo feature.
